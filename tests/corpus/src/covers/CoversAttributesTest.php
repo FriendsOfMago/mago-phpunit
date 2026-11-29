@@ -52,6 +52,18 @@ final class CoversBackslashTest extends TestCase
 }
 
 // Corpus: PHPUnit 11 and earlier.
+// A function name of one backslash is empty after the leading backslash is dropped.
+// @mago-expect analysis:phpunit/invalid-covers
+#[CoversFunction('\\')]
+final class CoversBackslashOnlyTest extends TestCase
+{
+    public function testNothing(): void
+    {
+        $this->addToAssertionCount(1);
+    }
+}
+
+// Corpus: PHPUnit 11 and earlier.
 #[CoversClass('\Corpus\Thing')]
 #[CoversFunction('\Corpus\coveredFunction')]
 final class CoversBackslashReflectedTest extends TestCase

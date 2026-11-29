@@ -213,6 +213,7 @@ Each check reports an analyzer issue with a `phpunit/` code.
 | `phpunit/invalid-data-provider` | error, or warning in two cases | a data provider or data set that PHPUnit can't use, listed under [Data providers](#data-providers) |
 | `phpunit/data-provider-mismatch` | error, or warning in two cases | a data set that doesn't fit the test's parameters, listed under [Data providers](#data-providers) |
 | `phpunit/dependency-mismatch` | error | a result of a test's dependency that doesn't fit its parameter, listed under [Data providers](#data-providers) |
+| `phpunit/invalid-dependency` | error, or warning for a dependency that PHPUnit always skips | a dependency on a test that PHPUnit can't find, listed under [Data providers](#data-providers) |
 | `phpunit/missing-parent-call` | warning | a `setUp()` or `tearDown()` that doesn't call the parent's, when a parent class other than `TestCase` has one |
 | `phpunit/invalid-covers` | warning | a covers or uses tag or attribute that can't be used by PHPUnit, listed under [Coverage](#coverage) |
 | `phpunit/redundant-covers` | warning | a method's `@covers Foo` when the class already has `@covers Foo` |
@@ -454,9 +455,23 @@ native return type isn't checked. On PHPUnit 10, a test that returns `void` pass
 fill the first parameters of a test without data. In a test with data, they come after the values of
 each data set. The results after a data set with string keys aren't checked on PHPUnit 11 and later,
 since PHPUnit fails the test. A dependency named by a constant, such as `#[Depends(self::TARGET)]`,
-is resolved. A dependency that can't be used by PHPUnit, such as a method name in another case,
-isn't checked. Neither are the tests of a class with its own `invokeTestMethod()` or a test declared
-in a trait.
+is resolved. The results of a dependency that can't be used by PHPUnit aren't matched, and neither
+are the results passed to the tests of a class with its own `invokeTestMethod()` or to a test
+declared in a trait.
+
+A dependency on a test that PHPUnit can't find is an `invalid-dependency` error: a class that
+doesn't exist or isn't a test case, a method that doesn't exist, isn't public or isn't a test, or a
+name that isn't a method name, such as `@depends testFoo()`. PHPUnit fails the test. A dependency on
+a test that exists but never runs under the name as written is an `invalid-dependency` warning,
+since PHPUnit always skips the test: a class or method name in another case, a class with a leading
+backslash, or a test of an abstract class. A class named by `#[DependsOnClass]` or `@depends
+Foo::class` is an error when it doesn't exist or is an interface or a trait, and a warning when it's
+abstract, isn't a test case, is the test's own class, or is written in another case or with a
+leading backslash. A dependency of a test in an abstract class on a test the class doesn't have is
+looked up in each concrete subclass, since PHPUnit runs the test there. On PHPUnit 10 and 11, a
+`@depends` tag is read like PHPUnit reads it: one `clone`, `!clone`, `shallowClone` or
+`!shallowClone` word is dropped, and the rest of the line is the name. The dependencies of a test
+declared in a trait aren't checked.
 
 ### Coverage
 

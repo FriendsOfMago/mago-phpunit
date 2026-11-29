@@ -168,6 +168,16 @@ final class CoversBuiltinFunctionWithoutDefaultTest extends TestCase
     {
         $this->addToAssertionCount(1);
     }
+
+    // A function name of one backslash is empty after the leading backslash is dropped.
+    // @mago-expect analysis:phpunit/invalid-covers
+    /**
+     * @covers ::\
+     */
+    public function testBackslash(): void
+    {
+        $this->addToAssertionCount(1);
+    }
 }
 
 /**

@@ -68,6 +68,10 @@ final class DataProvidersTest extends TestCase
     #[DataProvider('withArgument')]
     // @mago-expect analysis:phpunit/invalid-data-provider
     #[DataProviderExternal(Providers::class, 'missing')]
+    // A class name of one backslash is empty after the leading backslash is dropped.
+    // @mago-expect analysis:possibly-invalid-argument
+    // @mago-expect analysis:phpunit/invalid-data-provider
+    #[DataProviderExternal('\\', 'numbers')]
     public function testInvalid(int $number): void
     {
         $this->assertGreaterThan(0, $number);

@@ -13,6 +13,7 @@ use MagoPHPUnit\Analyzer\TestClass\Covers\CoversCheck;
 use MagoPHPUnit\Analyzer\TestClass\DataSets\DataProviderCheck;
 use MagoPHPUnit\Analyzer\TestClass\DataSets\DataProviderDataCheck;
 use MagoPHPUnit\Analyzer\TestClass\DataSets\DependencyCheck;
+use MagoPHPUnit\Analyzer\TestClass\DataSets\DependencyTargetCheck;
 use MagoPHPUnit\Analyzer\TestClass\DataSets\TestWithCheck;
 use MagoPHPUnit\Internal\Declaration\DeclaredClass;
 use MagoPHPUnit\Internal\Text\Docblocks;
@@ -101,6 +102,7 @@ final class TestClassHook implements ClassLikeAnalysisHook
         DataProviderDataCheck::check($test);
         TestWithCheck::check($test);
         DependencyCheck::check($test);
+        DependencyTargetCheck::check($test);
         ParentCallCheck::check($test);
         CoversCheck::check($test);
         RequiresCheck::check($test);

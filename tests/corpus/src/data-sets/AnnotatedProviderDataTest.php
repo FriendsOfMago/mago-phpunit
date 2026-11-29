@@ -69,8 +69,10 @@ final class AnnotatedProviderDataTest extends TestCase
         yield [1];
     }
 
+    // @mago-expect analysis:phpunit/invalid-dependency
     /**
-     * A value isn't passed for a dependency on a class.
+     * A value isn't passed for a dependency on a class. PHPUnit skips the
+     * test, since `Thing` isn't a test case.
      *
      * @depends Corpus\Thing::class
      * @dataProvider named
@@ -80,6 +82,7 @@ final class AnnotatedProviderDataTest extends TestCase
         $this->assertGreaterThan(0, $number);
     }
 
+    // @mago-expect analysis:phpunit/invalid-dependency
     /**
      * @depends Corpus\Thing::class
      * @dataProvider singleForClass

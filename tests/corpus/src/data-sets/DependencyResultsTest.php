@@ -168,6 +168,7 @@ final class DependencyResultsTest extends TestCase
      * The second name in another case makes PHPUnit skip the test.
      */
     #[Depends('testInt')]
+    // @mago-expect analysis:phpunit/invalid-dependency
     #[Depends('testint')]
     public function testSameNameInAnotherCase(string $value = 'x'): void
     {
@@ -199,18 +200,21 @@ final class DependencyResultsTest extends TestCase
      * PHPUnit skips or fails a test with a dependency it can't use, before
      * the test runs.
      */
+    // @mago-expect analysis:phpunit/invalid-dependency
     #[Depends('testint')]
     public function testWrongCase(string $value): void
     {
         $this->assertNotSame('', $value);
     }
 
+    // @mago-expect analysis:phpunit/invalid-dependency
     #[DependsExternal('\\Corpus\\DependencyResultsTest', 'testInt')]
     public function testLeadingBackslash(string $value): void
     {
         $this->assertNotSame('', $value);
     }
 
+    // @mago-expect analysis:phpunit/invalid-dependency
     #[Depends('helper')]
     public function testHelperTarget(string $value): void
     {

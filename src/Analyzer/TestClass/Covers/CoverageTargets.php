@@ -203,7 +203,8 @@ final class CoverageTargets
      */
     private static function functionProblem(Codebase $codebase, string $name): ?CoverageProblem
     {
-        $function = $codebase->getFunction($name);
+        // The name `'\\'` is empty once its leading backslash is dropped, and an empty name can't be looked up.
+        $function = $name === '' ? null : $codebase->getFunction($name);
         if ($function === null) {
             return CoverageProblem::MissingMember;
         }

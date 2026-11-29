@@ -21,16 +21,14 @@ use MagoPHPUnit\Internal\Type\Types;
 use WeakMap;
 
 use function array_key_exists;
-use function end;
 use function explode;
-use function preg_split;
+use function preg_match;
 use function str_contains;
-use function str_ends_with;
 use function str_starts_with;
 use function stripos;
+use function strlen;
 use function strtolower;
 use function substr;
-use function trim;
 
 /**
  * Finds the results of other tests passed by PHPUnit to a test after its data.
@@ -47,7 +45,7 @@ final class Dependencies
      *
      * @var array<string, bool> Whether the target class is given as an attribute argument.
      */
-    private const DEPENDS = [
+    public const DEPENDS = [
         'depends' => false,
         'dependsusingdeepclone' => false,
         'dependsusingshallowclone' => false,
@@ -243,8 +241,6 @@ final class Dependencies
      * written with parentheses, or a test of another abstract class.
      *
      * @return list<array{non-empty-string, non-empty-string, Span|SourceLocation}>|null
-     *
-     * @mago-expect lint:halstead
      */
     private static function targets(TestClass $test, MethodMetadataProjection $method): ?array
     {
@@ -255,17 +251,20 @@ final class Dependencies
         // `@depends` tags only count when the method's annotations are parsed
         // by PHPUnit. They aren't parsed next to a PHPUnit attribute.
         foreach ($test->methodTags($method, ['depends']) as $tag) {
-            // `@depends-on` is another tag. The target comes last, after an
-            // optional `clone` or `shallowClone`. A dependency on
-            // `Foo::class` doesn't pass a value.
-            $words = $tag['gap'] === '' ? false : preg_split('/\s+/', trim($tag['value']));
-            $target = $words === false ? '' : (string) end($words);
-            [$targetClass, $name] = str_contains($target, '::') ? explode('::', $target, limit: 2) : [$class, $target];
-            if (str_ends_with($name, '()')) {
+            // `@depends-on` is another tag. A dependency on `Foo::class` doesn't pass a value. A
+            // name that isn't a method name, such as `testFoo()`, makes PHPUnit fail the test.
+            $target = $tag['gap'] === '' ? null : self::tagTarget($tag['value']);
+            if ($target === null) {
+                continue;
+            }
+
+            [$targetClass, $name] = $target;
+            $targetClass ??= $class;
+            if (preg_match('/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*$/', $name) !== 1) {
                 return null;
             }
 
-            if ($name !== '' && strtolower($name) !== 'class') {
+            if ($name !== 'class') {
                 $targets[strtolower($targetClass) . '::' . $name] ??= [$targetClass, $name, $tag['span']];
             }
         }
@@ -309,6 +308,40 @@ final class Dependencies
     }
 
     /**
+     * The class and the method of a `@depends` tag's value as PHPUnit 10 and 11 read it, or null for an empty value.
+     *
+     * One `clone `, `!clone `, `shallowClone ` or `!shallowClone ` prefix is
+     * dropped, and the rest is the target. So a value with more words names a
+     * method that doesn't exist. The class is null for a test of the same
+     * class. A method named `class` is a dependency on the whole class.
+     *
+     * @return array{?string, string}|null
+     */
+    public static function tagTarget(string $value): ?array
+    {
+        foreach (['clone ', '!clone ', 'shallowClone ', '!shallowClone '] as $prefix) {
+            if (!str_starts_with($value, $prefix)) {
+                continue;
+            }
+
+            $value = substr($value, strlen($prefix));
+            break;
+        }
+
+        if ($value === '') {
+            return null;
+        }
+
+        if (!str_contains($value, '::')) {
+            return [null, $value];
+        }
+
+        $parts = explode('::', $value);
+
+        return [$parts[0], $parts[1]];
+    }
+
+    /**
      * The method named by a dependency attribute, or an empty string.
      *
      * A name given by a constant, such as `self::TARGET`, is read from the
@@ -316,7 +349,7 @@ final class Dependencies
      *
      * @mago-expect lint:no-boolean-flag-parameter
      */
-    private static function methodName(TestClass $test, AttributeMetadata $attribute, bool $external): string
+    public static function methodName(TestClass $test, AttributeMetadata $attribute, bool $external): string
     {
         $name = PHPUnitAttributes::string($attribute, index: $external ? 1 : 0, name: 'methodName');
         if ($name !== null) {

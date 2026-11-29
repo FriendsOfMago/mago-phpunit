@@ -153,7 +153,7 @@ final class DataProviderCheck
         [$problem, $help] = match (true) {
             $provider === null && $late => [null, null],
             $provider === null => [
-                $test->codebase->classLikeExists($class)
+                $class !== '' && $test->codebase->classLikeExists($class)
                     ? "The data provider {$written}() doesn't exist."
                     : "The class of the data provider {$written}() doesn't exist.",
                 "PHPUnit stops the test when it can't call the data provider.",
@@ -195,8 +195,13 @@ final class DataProviderCheck
         // The name passed to findMethods() is read as a pattern. An exception
         // is thrown for a `*` before the end, and a `*` at the end gives a
         // search by prefix. A name that isn't a valid method name can't be a
-        // provider.
-        if ($provider !== null || preg_match('/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*$/', $name) !== 1) {
+        // provider. The class name `'\\'` is empty once its leading backslash
+        // is dropped, and an empty name can't be searched.
+        if (
+            $provider !== null
+            || $class === ''
+            || preg_match('/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*$/', $name) !== 1
+        ) {
             return $provider;
         }
 
