@@ -186,7 +186,7 @@ final class DependencyCheck
         [$target, , $where, $null] = $result;
         $given = $null === 'null'
             ? "PHPUnit passes null for `{$target}`"
-            : "`{$target}` returns `" . TypeText::of($type) . '`';
+            : "`{$target}` returns `" . TypeText::value($type) . '`';
         $message = $docblock
             ? "{$given}, but the docblock type of {$parameter} of {$name}() is `" . TypeText::of($expected) . '`.'
             : "{$given}, but {$parameter} of {$name}() takes `" . TypeText::of($expected) . '`.';

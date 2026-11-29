@@ -292,7 +292,7 @@ final class MockReturnHook implements MethodCallAnalysisHook
         }
 
         [$fit, $value] = $found;
-        $type = TypeText::of($value->type);
+        $type = TypeText::value($value->type);
         $subject = match (true) {
             !in_array($caller, self::GIVEN, strict: true) => "`{$caller}` makes the double return `{$type}`",
             $value->fromStub => "`{$caller}` gets a stub that returns `{$type}`",
@@ -334,7 +334,7 @@ final class MockReturnHook implements MethodCallAnalysisHook
             Reporter::issue(
                 sprintf(
                     '`willReturn()` gets `%s`, but `%s` returns `%s`, so PHPUnit throws%s',
-                    TypeText::of($value),
+                    TypeText::value($value),
                     $method->name,
                     TypeText::of($method->returnType),
                     $fails ? '.' : ' for some of these values.',

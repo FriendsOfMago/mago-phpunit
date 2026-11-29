@@ -150,7 +150,7 @@ final class DataSetMatch
 
                 $docblock = $source === 'docblock';
                 $takes = $docblock ? 'its docblock type is' : 'the parameter takes';
-                $shown = TypeText::of($value);
+                $shown = TypeText::value($value);
                 $problems[] = [
                     $label,
                     "has a value of type {$shown} for {$parameter->name}, but {$takes} " . TypeText::of($type) . '.',

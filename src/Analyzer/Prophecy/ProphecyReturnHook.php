@@ -123,7 +123,7 @@ final class ProphecyReturnHook implements MethodCallAnalysisHook
             $span = $call->arguments[$index]->node->span ?? $context->node->span;
             $message = $call->arguments === []
                 ? "`willReturn()` without a value returns null, but `{$name}` returns `{$returnedText}`."
-                : '`willReturn()` gets `' . TypeText::of($value) . "`, but `{$name}` returns `{$returnedText}`.";
+                : '`willReturn()` gets `' . TypeText::value($value) . "`, but `{$name}` returns `{$returnedText}`.";
             Reporter::report(
                 $context,
                 $level,

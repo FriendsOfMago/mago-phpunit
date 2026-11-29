@@ -100,7 +100,7 @@ final class ClosureProviderCheck
 
             self::report(
                 $test,
-                'The data provider closure returns `' . TypeText::of($returned) . "`, which isn't iterable.",
+                'The data provider closure returns `' . TypeText::value($returned) . "`, which isn't iterable.",
                 $where,
                 'PHPUnit fails the test when its data provider returns something other than an array or a '
                 . '`Traversable`.',

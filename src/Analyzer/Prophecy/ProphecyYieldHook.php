@@ -136,7 +136,7 @@ final class ProphecyYieldHook implements MethodCallAnalysisHook
             ProphecyReturnHook::CODE,
             Reporter::issue(
                 '`willYield()` gets `'
-                . TypeText::of($items)
+                . TypeText::value($items)
                 . "`, but `{$name}` yields `"
                 . TypeText::of($yielded)
                 . '`.',
