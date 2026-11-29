@@ -19,11 +19,13 @@ check-property-initialization = true
 class-initializers = ["PHPUnit\\Framework\\TestCase::setUp"]
 # PHPUnit 11.5 and 12 deprecate assertContainsOnly(), and PHPUnit 10 doesn't. PHPUnit 10 and 11
 # deprecate getMockForTrait(), getObjectForTrait() and the TestCase methods that create stubs, such
-# as returnValue().
+# as returnValue(). PHPUnit 13 deprecates id() and after().
 ignore = [
     { code = "deprecated-method", in = "src/assertions/ContainsOnlyTest.php" },
     { code = "deprecated-method", in = "src/mocks/TraitDoubleTest.php" },
     { code = "deprecated-method", in = "src/mocks/MockStubHelpersTest.php" },
+    { code = "deprecated-method", in = "src/mocks/MockExpectationIdTest.php" },
+    { code = "deprecated-method", in = "src/mocks/MockCallOrderTest.php" },
 ]
 
 [formatter]

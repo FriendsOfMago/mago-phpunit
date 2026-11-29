@@ -14,6 +14,7 @@ use Mago\Sdk\Analyzer\Type\NamedObjectType;
 use Mago\Sdk\Analyzer\Type\Visibility;
 use Mago\Sdk\Syntax\CallExpression;
 use Mago\Sdk\Syntax\Node;
+use Mago\Sdk\Syntax\SourceFile;
 use MagoPHPUnit\Internal\Type\Bottom;
 use MagoPHPUnit\Internal\Type\Types;
 
@@ -27,8 +28,8 @@ use function strtolower;
  * builder, such as `willReturn()`.
  *
  * `$double->expects($this->once())->method('save')->with(1)->willReturn(true)`
- * is followed back through `with()` to `method('save')`, and from there to
- * the double.
+ * is followed back through `with()` to `method('save')`, and from there
+ * through `expects()` to the double.
  *
  * @internal
  *
@@ -47,11 +48,6 @@ final class ConfiguredMethod
         'PHPUnit\Framework\MockObject\InvocationStubber',
         'PHPUnit\Framework\MockObject\InvocationMocker',
     ];
-
-    /**
-     * How many calls, such as `with()`, are followed back to `method()`.
-     */
-    private const MAXIMUM_CHAIN = 8;
 
     /**
      * @param FunctionLikeMetadata $metadata The method.
@@ -95,7 +91,7 @@ final class ConfiguredMethod
         }
 
         $expression = $call->receiver;
-        for ($step = 0; $step < self::MAXIMUM_CHAIN && $expression !== null; $step++) {
+        while ($expression !== null) {
             $inner = CallExpression::fromExpression($context->source, $expression);
             if ($inner === null || !$inner->isMethod() || $inner->receiver === null) {
                 return null;
@@ -109,6 +105,35 @@ final class ConfiguredMethod
         }
 
         return null;
+    }
+
+    /**
+     * The `expects()` call of `$double->expects(...)->method()`, given the
+     * receiver of `method()`. Null when the receiver isn't such a chain.
+     *
+     * The `id()` and `after()` calls between `expects()` and `method()` are
+     * skipped.
+     */
+    public static function expects(SourceFile $source, Node $receiver): ?CallExpression
+    {
+        $expression = $receiver;
+        while (true) {
+            $call = CallExpression::fromExpression($source, $expression);
+            if ($call === null || !$call->isMethod() || $call->receiver === null) {
+                return null;
+            }
+
+            $name = strtolower($call->getName($source) ?? '');
+            if ($name === 'expects') {
+                return $call;
+            }
+
+            if ($name !== 'id' && $name !== 'after') {
+                return null;
+            }
+
+            $expression = $call->receiver;
+        }
     }
 
     /**
@@ -140,15 +165,7 @@ final class ConfiguredMethod
             return null;
         }
 
-        $expects = CallExpression::fromExpression($context->source, $double);
-        if (
-            $expects !== null
-            && $expects->isMethod()
-            && $expects->receiver !== null
-            && strtolower($expects->getName($context->source) ?? '') === 'expects'
-        ) {
-            $double = $expects->receiver;
-        }
+        $double = self::expects($context->source, $double)->receiver ?? $double;
 
         [$nameType, $doubleType] = $context->analysis->getMultipleExpressionTypes([$argument->value, $double]);
         $names = Types::literalStrings($nameType);

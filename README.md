@@ -201,6 +201,7 @@ Each check reports an analyzer issue with a `phpunit/` code.
 | `phpunit/mock-undefined-method` | error | `method('name')` for a method that can't be replaced in the double: missing, final, private, protected, a constructor or a destructor. Also a method given to `createPartialMock()`, or to `onlyMethods()` in a chain that starts at `getMockBuilder()` with a literal class name, that isn't found by reflection |
 | `phpunit/mock-added-method-exists` | error | a method given to `addMethods()` (PHPUnit 10 and 11) that already exists in the mocked class |
 | `phpunit/mock-call-on-plain-type` | error | `expects()` or `method()` on a value typed without `MockObject`, when its class doesn't declare that method |
+| `phpunit/mock-call-order` | error | `with()`, `withAnyParameters()`, `willReturn()` or `willReturnMap()` called on `expects()` before `method()`, and the `withParameterSets*()` methods and `willReturnStrictMap()` on PHPUnit 13. PHPUnit fails the test on every version, since these calls need the method name |
 | `phpunit/mock-invalid-return` | error, or warning for a value that fits in part | a value returned by a double, set up with `will()` or a `willReturn*()` method, that doesn't fit the method's return type, listed under [Mock return values](#mock-return-values) |
 | `phpunit/prophecy-union` | warning | a type documented as `Foo\|ObjectProphecy`, which should be `ObjectProphecy<Foo>` |
 | `phpunit/prophecy-invalid-return` | error, or warning in some cases | a value that the prophesized method can't return, listed under [Prophecy calls](#prophecy-calls) |
@@ -570,6 +571,14 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
   the tag.
 - `willReturn()` isn't checked when the `MethodProphecy` is kept in a variable first, as in
   `$send = $mailer->send('a@example.com'); $send->willReturn(true);`.
+- The method name, the return values and the call order aren't checked when the result of
+  `expects()` is kept in a variable or returned by a helper first, as in
+  `$send = $mailer->expects($this->once()); $send->method('send');`. The double's type is only
+  known by following the chain back to `expects()`.
+- A `mock-call-order` problem is only found when `method()`, `will()` or a `willReturn*()` call
+  other than `willReturnReference()` comes after the failing call in the chain. So
+  `$mailer->expects($this->once())->with('a@example.com');` isn't reported, and neither is a
+  `with()` after `willReturnCallback()` without `method()`. PHPUnit fails both.
 - An `Argument::cetera()` token kept in a variable isn't recognized, so the arguments of a call
   that passes the variable are checked as if it were one argument. Mago doesn't give an extension
   the argument types at that point.

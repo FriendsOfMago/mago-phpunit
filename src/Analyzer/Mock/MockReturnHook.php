@@ -102,8 +102,14 @@ final class MockReturnHook implements MethodCallAnalysisHook
     {
         $call = CallExpression::fromNode($context->source, $context->node);
         $builder = self::BUILDERS[strtolower($call->getName($context->source) ?? '')] ?? null;
-        $method = $builder === null ? null : ConfiguredMethod::of($context, $call);
-        if ($builder === null || $method === null) {
+        if ($builder === null) {
+            return;
+        }
+
+        // A chain with `method()` before this call already has the method name.
+        $method = ConfiguredMethod::of($context, $call);
+        if ($method === null) {
+            MockCallOrder::check($context, $call);
             return;
         }
 

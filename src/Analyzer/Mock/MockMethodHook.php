@@ -45,7 +45,9 @@ final class MockMethodHook implements MethodCallAnalysisHook
      * of the double, or the pending `method()` checks for that type.
      *
      * In `$double->expects(...)->method()`, the receiver of `method()` is
-     * PHPUnit's invocation mocker, not the double. The hook also targets
+     * PHPUnit's invocation mocker, not the double. The same goes when `id()`
+     * or `after()` comes between the two calls, as in
+     * `$double->expects(...)->id('first')->method()`. The hook also targets
      * `expects()`, whose receiver type is the double, so the type doesn't need
      * a separate lookup. The two calls arrive in either order. The check runs
      * on the second one.
@@ -105,24 +107,25 @@ final class MockMethodHook implements MethodCallAnalysisHook
         }
 
         $names = Types::literalStrings($context->argumentTypes[0] ?? null);
-        if ($names === null) {
-            return;
-        }
-
         $argument = $call->arguments[0] ?? null;
         $span = $argument === null ? $context->node->span : $argument->value->span;
         $receiverNames = Types::names($receiver);
         if ($receiverNames === [] || $receiverNames !== Types::names(MockUnionProvider::mocker($context->codebase))) {
-            self::check($context, self::mocked($receiver), $names, $span);
+            if ($names !== null) {
+                self::check($context, self::mocked($receiver), $names, $span);
+            }
+
             return;
         }
 
-        $inner = $call->receiver === null ? null : CallExpression::fromExpression($context->source, $call->receiver);
-        if (
-            $inner === null
-            || !$inner->isMethod()
-            || strtolower($inner->getName($context->source) ?? '') !== 'expects'
-        ) {
+        // A chain with other calls than `id()` and `after()` before `method()` may call one that needs the method name.
+        $inner = $call->receiver === null ? null : ConfiguredMethod::expects($context->source, $call->receiver);
+        if ($inner === null) {
+            MockCallOrder::check($context, $call);
+            return;
+        }
+
+        if ($names === null) {
             return;
         }
 
