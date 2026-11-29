@@ -4,7 +4,7 @@
 [![Packagist version](https://img.shields.io/packagist/v/friendsofmago/mago-phpunit)](https://packagist.org/packages/friendsofmago/mago-phpunit)
 [![Downloads](https://img.shields.io/packagist/dt/friendsofmago/mago-phpunit)](https://packagist.org/packages/friendsofmago/mago-phpunit)
 [![PHP](https://img.shields.io/badge/PHP-%5E8.1-777BB4?logo=php&logoColor=white)](composer.json)
-[![Mago](https://img.shields.io/badge/Mago-%5E1.61.0-F26B3A)](https://mago.carthage.software)
+[![Mago](https://img.shields.io/badge/Mago-%5E1.62.0-F26B3A)](https://mago.carthage.software)
 [![PHPUnit](https://img.shields.io/badge/PHPUnit-10.5%20%7C%2011.5%20%7C%2012%20%7C%2013-3C9CD7)](composer.json)
 [![License](https://img.shields.io/github/license/FriendsOfMago/mago-phpunit)](LICENSE)
 
@@ -26,7 +26,7 @@ $mailer->method('sendLater');
 ```
 
 PHPUnit 10.5, 11.5, 12 and 13 are supported, and so is Prophecy. The extension needs PHP 8.1 or
-later and Mago 1.61.0 or a later 1.x release. The PHPUnit version is detected from the PHPUnit
+later and Mago 1.62.0 or a later 1.x release. The PHPUnit version is detected from the PHPUnit
 classes in `vendor`. Checks that only apply to some versions, such as the annotation checks, are
 turned on or off to match.
 
@@ -40,16 +40,11 @@ This also installs Mago through Composer, as `vendor/bin/mago`. If the project d
 `mago.toml` yet, run `vendor/bin/mago init` first.
 
 Mago runs an extension in separate PHP processes, called workers. The command that starts a worker
-is set in an `[extension-hosts.*]` table in `mago.toml`. Add this block to `mago.toml`. If it
-already has an `[analyzer]` table, put the `class-initializers` line there instead of adding a
-second one.
+is set in an `[extension-hosts.*]` table in `mago.toml`. Add this block to `mago.toml`:
 
 ```toml
 [extension-hosts.phpunit]
 command = ["php", "-d", "xdebug.mode=off", "-d", "pcov.enabled=0", "vendor/friendsofmago/mago-phpunit/resources/worker.php"]
-
-[analyzer]
-class-initializers = ["PHPUnit\\Framework\\TestCase::setUp"]
 ```
 
 Check these settings too:
@@ -68,10 +63,6 @@ Then run `vendor/bin/mago analyze` and `vendor/bin/mago lint` as usual.
 
 The worker path is relative to the project root. The `-d` options turn off Xdebug and pcov in the
 worker, since both slow it down. PHP ignores each option when Xdebug or pcov isn't installed.
-
-With the `class-initializers` line, Mago treats `setUp()` like a constructor, so a property set
-there counts as initialized. An extension can't change this setting, so it goes in your config.
-Without it, a readonly property set in `setUp()` is reported as `possibly-invalid-property-write`.
 
 ## Fewer false reports
 
@@ -184,6 +175,35 @@ After `willExtend(Foo::class)`, it has them instead of the prophesized class's, 
 interfaces. A double of a `Traversable` interface has the `Iterator` methods added by Prophecy,
 unless the interface extends `IteratorAggregate`. The calls are checked too, as listed under
 [Prophecy calls](#prophecy-calls).
+
+### Lifecycle methods
+
+PHPUnit runs `setUp()`, `assertPreConditions()` and the `#[Before]` and `#[PreCondition]` methods
+before each test. Mago treats them like a constructor, so a property set there counts as
+initialized:
+
+```php
+private Mailer $mailer;
+
+#[Before]
+protected function createMailer(): void
+{
+    $this->mailer = new Mailer();
+}
+```
+
+Without the extension, `$mailer` is reported as `uninitialized-property`, and a readonly property
+set in `setUp()` is reported as `possibly-invalid-property-write`.
+
+On PHPUnit 10 and 11, the methods with a `@before`, `@after`, `@preCondition` or `@postCondition`
+tag are run the same way. Mago can't register a method by its tag, so the extension removes some of
+Mago's reports instead: `unused-method` for the tagged method, and `uninitialized-property` or
+`possibly-invalid-property-write` for a property set by a `@before` or `@preCondition` method.
+
+The `#[Before]`, `#[After]`, `#[PreCondition]` and `#[PostCondition]` methods are called by
+PHPUnit, so a private or protected one in a final class isn't reported as `unused-method`. Private
+hook methods only work on PHPUnit 13 and later. PHPUnit 10 to 12 fail the test on them, and the
+extension doesn't report them.
 
 ### Exceptions
 
@@ -616,6 +636,20 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
 - `$prophecy->willExtend(Foo::class);` on its own line types the prophecy as both the old class and
   `Foo`, because Mago can narrow a variable's type but not remove part of it. A chained call gets
   `Foo` alone.
+- A property counts as set by a `@before` or `@preCondition` method when the method assigns it,
+  as in `$this->name = ...`, `$this->name[] = ...` or `[$this->name, $other] = ...`, outside a
+  closure. An assignment on only one branch counts too. A property set through another method, or
+  by a tagged method of a trait or a parent class, is still reported. So is a private method or
+  property that only a tagged method uses, as `unused-method` or `unused-property`.
+- A property set by one of the [lifecycle methods](#lifecycle-methods) from a trait is reported as
+  `uninitialized-property`, or as `missing-constructor` when the trait declares the property. A
+  trait declared above the test class in the same file works. The same report shows up when a
+  parent class's lifecycle method sets the property through a method of the test class. Only the
+  methods in the analyzed file are checked for property writes.
+- A readonly property written by two of the lifecycle methods, such as `setUp()` and a `#[Before]`
+  method, isn't reported. PHPUnit runs both on the same object, so the second write throws. The
+  order of the lifecycle methods isn't checked either, so a `setUp()` reading a property set only
+  in `assertPreConditions()` isn't reported.
 - A provider in a file that isn't analyzed, such as one under `includes`, isn't checked. A
   provider in another file than the test is checked after the analysis for a test class with a
   provider attribute that names such a provider or a closure, or with a test from a trait that has

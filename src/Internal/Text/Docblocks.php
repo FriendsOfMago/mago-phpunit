@@ -26,6 +26,8 @@ use const T_WHITESPACE;
  * Finds the docblock of a declaration and the tags in it.
  *
  * @internal
+ *
+ * @mago-expect lint:cyclomatic-complexity
  */
 final class Docblocks
 {
@@ -158,5 +160,24 @@ final class Docblocks
         }
 
         return null;
+    }
+
+    /**
+     * Whether the docblock has one of the tags that PHPUnit reads by name alone, such as `@test` or `@before`.
+     *
+     * PHPUnit only counts the tag when whitespace or the end of the line
+     * follows it, so `me@test.com` doesn't count.
+     *
+     * @param list<string> $names
+     */
+    public static function hasSymbolTag(string $contents, Span $docblock, array $names): bool
+    {
+        foreach (self::tags($contents, $docblock, $names) as $tag) {
+            if ($tag['gap'] !== '' || $tag['value'] === '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

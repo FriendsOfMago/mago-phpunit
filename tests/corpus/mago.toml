@@ -12,11 +12,10 @@ command = ["php", "-d", "xdebug.mode=off", "-d", "pcov.enabled=0", "../../resour
 workers = 1
 
 [analyzer]
-# On here so src/class-checks/InitializationAndThrowsTest.php can prove the
-# class-initializers line from the README and UncheckedExceptionFilter.
+# Needed by the class initializer and UncheckedExceptionFilter cases in
+# src/class-checks/InitializationAndThrowsTest.php.
 check-throws = true
 check-property-initialization = true
-class-initializers = ["PHPUnit\\Framework\\TestCase::setUp"]
 # PHPUnit 11.5 and 12 deprecate assertContainsOnly(), and PHPUnit 10 doesn't. PHPUnit 10 and 11
 # deprecate getMockForTrait(), getObjectForTrait() and the TestCase methods that create stubs, such
 # as returnValue(). PHPUnit 13 deprecates id() and after().

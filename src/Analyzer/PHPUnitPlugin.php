@@ -43,6 +43,10 @@ use function array_keys;
  */
 final class PHPUnitPlugin implements Plugin
 {
+    private const TEST_CASE = 'PHPUnit\Framework\TestCase';
+
+    private const ATTRIBUTES = 'PHPUnit\Framework\Attributes\\';
+
     /**
      * Returns the plugin's identifier, name and description.
      */
@@ -73,6 +77,7 @@ final class PHPUnitPlugin implements Plugin
         $registry->registerMethodReturnTypeProvider(new MockUnionProvider());
         $registry->registerIssueFilterHook(new MockUnionArgumentFilter());
         $registry->registerIssueFilterHook(new UncheckedExceptionFilter());
+        $registry->registerIssueFilterHook(new LifecycleTagFilter());
         $registry->registerMethodCallAnalysisHook(new MockMethodHook());
         $registry->registerMethodCallAnalysisHook(new MockReturnHook());
         $registry->registerMethodCallAnalysisHook(new MockBuilderMethodsHook());
@@ -101,5 +106,38 @@ final class PHPUnitPlugin implements Plugin
         $thisOut = new ProphecyThisOutProvider();
         $registry->registerMethodReturnTypeProvider($thisOut);
         $registry->registerMethodAssertionProvider($thisOut);
+
+        self::registerLifecycleMethods($registry);
+    }
+
+    /**
+     * Registers the methods run by PHPUnit around each test.
+     *
+     * PHPUnit runs `setUp()`, `assertPreConditions()` and the `#[Before]`
+     * and `#[PreCondition]` methods before each test, so the properties set
+     * there count as initialized. The hook methods count as used, so a
+     * private or protected one in a final class isn't reported as
+     * `unused-method`.
+     *
+     * PHPUnit 10 to 12 fail the test on a private hook method, since they
+     * can't call it. These registrations don't take a visibility, so a
+     * private hook method of the test class itself counts on every version.
+     * The `#[BeforeClass]` and `#[AfterClass]` methods aren't registered.
+     * PHPUnit only calls public ones. A public method isn't reported as
+     * unused.
+     */
+    private static function registerLifecycleMethods(PluginRegistry $registry): void
+    {
+        foreach (['setUp', 'assertPreConditions'] as $method) {
+            $registry->registerClassInitializer(self::TEST_CASE, method: $method);
+        }
+
+        foreach (['Before', 'PreCondition'] as $hook) {
+            $registry->registerAttributedClassInitializer(self::TEST_CASE, attribute: self::ATTRIBUTES . $hook);
+        }
+
+        foreach (['Before', 'After', 'PreCondition', 'PostCondition'] as $hook) {
+            $registry->registerAttributedEntryPoint(self::TEST_CASE, attribute: self::ATTRIBUTES . $hook);
+        }
     }
 }

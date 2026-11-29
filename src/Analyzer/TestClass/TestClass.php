@@ -256,17 +256,6 @@ final class TestClass
      */
     private function hasPHPUnitAttribute(MethodMetadataProjection|ClassLikeMetadata $member): bool
     {
-        // PHPUnit 10 and 11 skip attributes with a class missing from the installed version.
-        // PHPUnit reads the annotations if every attribute is skipped.
-        foreach ($member->attributes ?? [] as $attribute) {
-            if (
-                PHPUnitAttributes::shortName($attribute->name) !== null
-                && $this->codebase->classLikeExists($attribute->name)
-            ) {
-                return true;
-            }
-        }
-
-        return false;
+        return PHPUnitAttributes::hasExisting($this->codebase, $member->attributes ?? []);
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MagoPHPUnit\Analyzer\TestClass;
 
+use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\Metadata\AttributeMetadata;
 use Mago\Sdk\Analyzer\Metadata\ClassLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MethodMetadataProjection;
@@ -72,5 +73,25 @@ final class PHPUnitAttributes
         $value = Types::literalName($attribute->getArgument($index, $name)?->valueType);
 
         return $value === '' ? null : $value;
+    }
+
+    /**
+     * Whether one of the attributes is an existing attribute from `PHPUnit\Framework\Attributes`.
+     *
+     * PHPUnit 10 and 11 skip an attribute whose class is missing from the
+     * installed version. They read the annotations when every attribute is
+     * skipped.
+     *
+     * @param list<AttributeMetadata> $attributes
+     */
+    public static function hasExisting(Codebase $codebase, array $attributes): bool
+    {
+        foreach ($attributes as $attribute) {
+            if (self::shortName($attribute->name) !== null && $codebase->classLikeExists($attribute->name)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
