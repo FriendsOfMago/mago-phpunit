@@ -100,6 +100,10 @@ final class ProphecyCallsTest extends TestCase
         $statement = $this->prophesize(Thing::class);
         $statement->willImplement(ThingLabelInterface::class);
         $statement->label()->willReturn('statement');
+
+        $prophecies = ['thing' => $this->prophesize(Thing::class)];
+        $prophecies['thing']->willImplement(ThingLabelInterface::class);
+        $prophecies['thing']->label()->willReturn('element');
     }
 
     /**
@@ -168,7 +172,7 @@ final class ProphecyCallsTest extends TestCase
 
     /**
      * On a variable, the old class stays next to the new one after
-     * `willExtend()`, since narrowing can't remove a type.
+     * `willExtend()`, as in Prophecy's `@phpstan-this-out` tag.
      */
     public function testWillExtendStatement(): void
     {

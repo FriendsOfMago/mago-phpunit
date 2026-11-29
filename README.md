@@ -170,11 +170,13 @@ $mailer->sendLater('a@example.com');                // still reported, Mailer do
 
 Prophecy sets up these calls through `__call()`, so without the extension Mago reports each one as
 `non-documented-method`. With it, a call to a method of the prophesized class returns a
-`MethodProphecy`. After `willImplement(Foo::class)`, the prophecy also has the methods of `Foo`.
-After `willExtend(Foo::class)`, it has them instead of the prophesized class's, and keeps the
-interfaces. A double of a `Traversable` interface has the `Iterator` methods added by Prophecy,
-unless the interface extends `IteratorAggregate`. The calls are checked too, as listed under
-[Prophecy calls](#prophecy-calls).
+`MethodProphecy`. After `willImplement(Foo::class)`, the prophecy also has the methods of `Foo`. A
+chained `willExtend(Foo::class)` gives a prophecy with the methods of `Foo` instead of the
+prophesized class's, and keeps the interfaces. On its own line, as in
+`$prophecy->willExtend(Foo::class);`, the prophecy keeps the old class next to `Foo`, as declared by
+Prophecy's `@phpstan-this-out static<T&U>` tag. A double of a `Traversable` interface has the
+`Iterator` methods added by Prophecy, unless the interface extends `IteratorAggregate`. The calls
+are checked too, as listed under [Prophecy calls](#prophecy-calls).
 
 ### Lifecycle methods
 
@@ -633,9 +635,6 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
   argument in another order than the parameters isn't reported.
 - The parameter and return types that depend on a template, such as `T` in a generic class, aren't
   checked in Prophecy calls.
-- `$prophecy->willExtend(Foo::class);` on its own line types the prophecy as both the old class and
-  `Foo`, because Mago can narrow a variable's type but not remove part of it. A chained call gets
-  `Foo` alone.
 - A property counts as set by a `@before` or `@preCondition` method when the method assigns it,
   as in `$this->name = ...`, `$this->name[] = ...` or `[$this->name, $other] = ...`, outside a
   closure. An assignment on only one branch counts too. A property set through another method, or

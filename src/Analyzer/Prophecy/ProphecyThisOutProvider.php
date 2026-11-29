@@ -27,10 +27,13 @@ use function strtolower;
  * Adds the type given to `willImplement()` or `willExtend()` to the
  * prophesized type.
  *
- * @todo Remove this provider once Mago applies a `@this-out` that narrows
- *   the receiver.
+ * Prophecy declares both methods with `@phpstan-this-out static<T&U>`. Mago
+ * applies that tag to a receiver held in a variable or a property. The tag
+ * isn't applied to the value of the call, or to a receiver such as
+ * `$prophecies['mailer']`.
  *
- * @see https://github.com/carthage-software/mago/issues/2395
+ * @todo Drop the assertion once Mago applies `@this-out` to an array
+ *   element receiver.
  *
  * @internal
  *
@@ -53,10 +56,6 @@ final class ProphecyThisOutProvider implements MethodReturnTypeProvider, MethodA
 
     /**
      * Types the call as `ObjectProphecy<T&U>`, for a chain.
-     *
-     * Prophecy declares `willImplement()` and `willExtend()` with
-     * `@phpstan-this-out static<T&U>`. Mago doesn't apply it, so a method of
-     * the added type isn't found on the prophecy afterwards.
      */
     public function getReturnType(ReturnTypeProviderContext $context): ?Type
     {
@@ -64,13 +63,14 @@ final class ProphecyThisOutProvider implements MethodReturnTypeProvider, MethodA
     }
 
     /**
-     * Narrows the receiver to `ObjectProphecy<T&U>`, for a call on a variable.
+     * Narrows the receiver to `ObjectProphecy<T&U>`, for a receiver not
+     * narrowed by Mago's `@this-out` handling.
      */
     public function getAssertions(AssertionProviderContext $context): ?InvocationAssertions
     {
-        // An assertion can only narrow the receiver's type. So after
-        // `willExtend()` the variable keeps the old parent class next to the
-        // new one, while a chain gets the new parent alone.
+        // The old parent class stays next to the new one after `willExtend()`,
+        // as in Prophecy's `@phpstan-this-out` tag. A chain gets the new
+        // parent alone.
         $extended = self::extended($context->invocation, $context->codebase, keepClasses: true);
         if ($extended === null) {
             return null;
