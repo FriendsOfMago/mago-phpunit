@@ -159,7 +159,7 @@ final class HookMethodsTest extends TestCase
 // Corpus: PHPUnit 13 and later.
 
 /**
- * PHPUnit 13 and later also call private hook methods.
+ * PHPUnit 13.2 and later also call private hook methods.
  */
 final class PrivateHookMethodsTest extends TestCase
 {

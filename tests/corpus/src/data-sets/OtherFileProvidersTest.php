@@ -135,6 +135,7 @@ final class OtherFileProvidersTest extends OtherFileProviderBase
      * PHPUnit doesn't run a test method that isn't public.
      */
     #[DataProviderExternal(OtherFileExternalRows::class, 'externalRows')]
+    // @mago-expect analysis:phpunit/non-public-test
     // @mago-expect analysis:unused-method
     protected function testProtected(string $name): void
     {

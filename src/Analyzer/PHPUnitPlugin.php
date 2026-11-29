@@ -119,8 +119,8 @@ final class PHPUnitPlugin implements Plugin
      * private or protected one in a final class isn't reported as
      * `unused-method`.
      *
-     * PHPUnit 10 to 12 fail the test on a private hook method, since they
-     * can't call it. These registrations don't take a visibility, so a
+     * PHPUnit 13.1 and earlier fail the test on a private hook method, since
+     * they can't call it. These registrations don't take a visibility, so a
      * private hook method of the test class itself counts on every version.
      * The `#[BeforeClass]` and `#[AfterClass]` methods aren't registered.
      * PHPUnit only calls public ones. A public method isn't reported as

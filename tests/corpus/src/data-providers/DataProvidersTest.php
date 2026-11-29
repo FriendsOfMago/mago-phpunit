@@ -122,6 +122,7 @@ final class PrivateTestMethodTest extends TestCase
     }
 
     #[DataProvider('missing')]
+    // @mago-expect analysis:phpunit/non-public-test
     private function testHelper(int $number): void
     {
         $this->assertGreaterThan(0, $number);

@@ -155,4 +155,16 @@ final class PHPUnitFeatures
     {
         return $codebase->methodExists('PHPUnit\Metadata\Api\Requirements', method: 'warnAboutIncompleteVersion');
     }
+
+    /**
+     * Whether PHPUnit can call a private `#[Before]`, `#[After]`, `#[PreCondition]` or `#[PostCondition]` method.
+     *
+     * PHPUnit 13.2 and later call these methods by reflection, from
+     * `HookMethodInvoker`. Earlier versions call them from `TestCase`. Each
+     * test fails with an error on a private method there.
+     */
+    public static function callsPrivateHookMethods(Codebase $codebase): bool
+    {
+        return $codebase->classLikeExists('PHPUnit\Framework\TestCase\HookMethodInvoker');
+    }
 }

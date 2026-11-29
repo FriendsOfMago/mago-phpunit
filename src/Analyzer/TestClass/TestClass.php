@@ -160,6 +160,14 @@ final class TestClass
     }
 
     /**
+     * Whether the location is in the class's own body, not in a trait or a parent class.
+     */
+    public function inBody(SourceLocation $location): bool
+    {
+        return $this->inFile($location) && $this->class->location->span->contains($location->span);
+    }
+
+    /**
      * The class docblock, or null when PHPUnit ignores its annotations.
      *
      * PHPUnit 12 and later ignore all annotations. PHPUnit 10 and 11 ignore
@@ -225,22 +233,21 @@ final class TestClass
             return false;
         }
 
-        if (
+        return (
             str_starts_with($method->originalName ?? '', 'test')
             || PHPUnitAttributes::of($method, name: 'Test') !== []
-        ) {
-            return true;
-        }
+            || $this->hasSymbolTag($method, 'test')
+        );
+    }
 
-        // PHPUnit only counts `@test` when whitespace or the end of the line
-        // follows it, so `me@test.com` doesn't count.
-        foreach ($this->methodTags($method, ['test']) as $tag) {
-            if ($tag['gap'] !== '' || $tag['value'] === '') {
-                return true;
-            }
-        }
+    /**
+     * Whether the method has a tag read by PHPUnit by its name alone, such as `@test` or `@before`.
+     */
+    public function hasSymbolTag(MethodMetadataProjection $method, string $name): bool
+    {
+        $docblock = $this->methodAnnotationDocblock($method);
 
-        return false;
+        return $docblock !== null && Docblocks::hasSymbolTag($this->contents, $docblock, [$name]);
     }
 
     /**

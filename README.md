@@ -203,9 +203,23 @@ Mago's reports instead: `unused-method` for the tagged method, and `uninitialize
 `possibly-invalid-property-write` for a property set by a `@before` or `@preCondition` method.
 
 The `#[Before]`, `#[After]`, `#[PreCondition]` and `#[PostCondition]` methods are called by
-PHPUnit, so a private or protected one in a final class isn't reported as `unused-method`. Private
-hook methods only work on PHPUnit 13 and later. PHPUnit 10 to 12 fail the test on them, and the
-extension doesn't report them.
+PHPUnit, so a private or protected one in a final class isn't reported as `unused-method`.
+
+These hook methods are reported as `phpunit/invalid-hook-method`. A hook method that PHPUnit skips
+without a warning is reported as a warning, and one that makes PHPUnit report an error as an error:
+
+- A `#[BeforeClass]` or `#[AfterClass]` method that isn't static, as a warning. PHPUnit skips it.
+- A private hook method of an abstract class, as a warning. It isn't run for the tests of the
+  subclasses.
+- Another static `#[BeforeClass]` or `#[AfterClass]` method that isn't public, as an error. PHPUnit
+  reports an error for the class instead of running it.
+- A private `#[Before]`, `#[After]`, `#[PreCondition]` or `#[PostCondition]` method of a class that
+  isn't abstract, on PHPUnit 13.1 and earlier, as an error. Each test fails with an error there.
+  PHPUnit 13.2 and later run it for the tests of that class.
+
+The matching tags of PHPUnit 10 and 11, such as `@beforeClass`, are checked the same way. A hook
+method declared in a trait isn't checked. A private hook method of a test class that isn't abstract
+isn't run for the tests of its subclasses either, and that isn't reported.
 
 ### Exceptions
 
@@ -236,6 +250,8 @@ Each check reports an analyzer issue with a `phpunit/` code.
 | `phpunit/data-provider-mismatch` | error, or warning in two cases | a data set that doesn't fit the test's parameters, listed under [Data providers](#data-providers) |
 | `phpunit/dependency-mismatch` | error | a result of a test's dependency that doesn't fit its parameter, listed under [Data providers](#data-providers) |
 | `phpunit/invalid-dependency` | error, or warning for a dependency that PHPUnit always skips | a dependency on a test that PHPUnit can't find, listed under [Data providers](#data-providers) |
+| `phpunit/non-public-test` | error | a method with `#[Test]` or a `@test` tag that isn't public, which isn't run by PHPUnit. A non-public `testFoo()` is also reported when it has a PHPUnit attribute or a `@dataProvider`, `@depends` or `@testWith` tag, since PHPUnit only reads these on a test. Without them, such a method is often a helper. A hook method isn't reported |
+| `phpunit/invalid-hook-method` | error, or warning for a hook method that PHPUnit skips | a hook method that isn't run or can't be called by PHPUnit, listed under [Lifecycle methods](#lifecycle-methods) |
 | `phpunit/missing-parent-call` | warning | a `setUp()` or `tearDown()` that doesn't call the parent's, when a parent class other than `TestCase` has one |
 | `phpunit/invalid-covers` | warning | a covers or uses tag or attribute that can't be used by PHPUnit, listed under [Coverage](#coverage) |
 | `phpunit/redundant-covers` | warning | a method's `@covers Foo` when the class already has `@covers Foo` |

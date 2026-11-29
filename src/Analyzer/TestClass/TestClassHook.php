@@ -39,20 +39,27 @@ final class TestClassHook implements ClassLikeAnalysisHook
 {
     /**
      * The annotations and the names of the PHPUnit attributes read by the checks.
+     *
+     * The attribute names `Test`, `Before`, `After`, `BeforeClass`,
+     * `AfterClass`, `PreCondition` and `PostCondition` are only matched as a
+     * whole line. Each attribute name added to the class text is on its own
+     * line. PHPUnit matches attribute names with case, so these names are
+     * matched with case too. A private or protected `test*` method is
+     * matched too, since it's reported when it has any PHPUnit attribute.
      */
-    private const CHECKED = '@(?:backup|covers|dataProvider|depends|group|preserveGlobalState|requires|testdox|testWith|ticket|uses)|DataProvider|TestWith|Depends|(?:Covers|Uses)(?:Class|Trait|Method|Function|Namespace)|Requires';
+    private const CHECKED = '@(?:after|backup|before|covers|dataProvider|depends|group|postCondition|preCondition|preserveGlobalState|requires|test|ticket|uses)|DataProvider|TestWith|Depends|(?:Covers|Uses)(?:Class|Trait|Method|Function|Namespace)|Requires|^(?:Test|Before|After|BeforeClass|AfterClass|PreCondition|PostCondition)$|(?:private|protected)\s+(?:static\s+)?function\s+test';
 
     /**
      * Text that at least one check can report on: annotations, the names of
      * the checked PHPUnit attributes, and `setUp()` or `tearDown()`.
      */
-    private const MAY_REPORT = '/' . self::CHECKED . '|set[Uu]p|tear[Dd]own/';
+    private const MAY_REPORT = '/' . self::CHECKED . '|set[Uu]p|tear[Dd]own/m';
 
     /**
      * Text read by a check other than ParentCallCheck. Those checks match
      * names without case, so this pattern does too.
      */
-    private const BEYOND_PARENT_CALLS = '/' . self::CHECKED . '/i';
+    private const BEYOND_PARENT_CALLS = '/' . self::CHECKED . '/im';
 
     /**
      * Targets every subclass of `TestCase`.
@@ -95,6 +102,8 @@ final class TestClassHook implements ClassLikeAnalysisHook
         CoversCheck::check($test);
         RequiresCheck::check($test);
         AnnotationSpaceCheck::check($test);
+        NonPublicTestCheck::check($test);
+        HookMethodCheck::check($test);
     }
 
     /**
