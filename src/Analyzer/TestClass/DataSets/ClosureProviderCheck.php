@@ -55,7 +55,11 @@ final class ClosureProviderCheck
             foreach (PHPUnitAttributes::of($method, name: 'DataProviderClosure') as $attribute) {
                 $span = $attribute->getArgument(0, 'closure')?->valueLocation?->span;
                 if ($span !== null) {
-                    $closures[] = [$span, $attribute->location, TestProviders::classCallable($test, $span)];
+                    $closures[] = [
+                        $span,
+                        $attribute->location,
+                        TestProviders::classCallable($test, $span, $test->source),
+                    ];
                 }
             }
         }
@@ -64,7 +68,7 @@ final class ClosureProviderCheck
             return;
         }
 
-        $types = $test->context->analysis->getMultipleExpressionTypes(array_map(
+        $types = $test->analysis->getMultipleExpressionTypes(array_map(
             static fn(array $closure): Span => $closure[0],
             $closures,
         ));

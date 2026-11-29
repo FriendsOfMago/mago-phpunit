@@ -6,14 +6,21 @@ namespace MagoPHPUnit\Internal\Type;
 
 use Mago\Sdk\Analyzer\Type;
 use Mago\Sdk\Analyzer\Type\AnyObjectType;
+use Mago\Sdk\Analyzer\Type\ArrayItem;
+use Mago\Sdk\Analyzer\Type\ClassLikeStringType;
 use Mago\Sdk\Analyzer\Type\KeyedArrayType;
+use Mago\Sdk\Analyzer\Type\ListElement;
 use Mago\Sdk\Analyzer\Type\ListType;
 use Mago\Sdk\Analyzer\Type\NamedObjectType;
+use Mago\Sdk\Analyzer\Type\ScalarType;
 use Mago\Sdk\Analyzer\Type\SimpleAtomicType;
 use Mago\Sdk\Analyzer\Type\SimpleAtomicTypeKind;
 
+use function array_map;
+use function ltrim;
 use function strlen;
 use function strpos;
+use function strtolower;
 use function substr;
 
 /**
@@ -23,6 +30,7 @@ use function substr;
  *
  * @mago-expect lint:cyclomatic-complexity
  * @mago-expect lint:kan-defect
+ * @mago-expect lint:too-many-methods
  */
 final class Types
 {
@@ -197,5 +205,44 @@ final class Types
         }
 
         return $names;
+    }
+
+    /**
+     * Whether the type has an object or a class string of the class, also in an intersection, an array or a list.
+     */
+    public static function hasObjectOf(Type $type, string $class): bool
+    {
+        foreach ($type->atomicTypes as $atomic) {
+            $refinement = $atomic instanceof ScalarType ? $atomic->refinement : null;
+            if ($refinement instanceof ClassLikeStringType && $refinement->constraint !== null) {
+                $atomic = $refinement->constraint;
+            }
+
+            $inner = match (true) {
+                $atomic instanceof NamedObjectType => [],
+                $atomic instanceof KeyedArrayType => [
+                    ...array_map(static fn(ArrayItem $item): Type => $item->type, $atomic->knownItems ?? []),
+                    ...($atomic->valueType === null ? [] : [$atomic->valueType]),
+                ],
+                $atomic instanceof ListType => [
+                    $atomic->elementType,
+                    ...array_map(static fn(ListElement $element): Type => $element->type, $atomic->knownElements ?? []),
+                ],
+                default => [],
+            };
+            foreach ($atomic instanceof NamedObjectType ? self::namesOf($atomic) : [] as $name) {
+                if (strtolower(ltrim($name, characters: '\\')) === strtolower($class)) {
+                    return true;
+                }
+            }
+
+            foreach ($inner as $type) {
+                if (self::hasObjectOf($type, $class)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 }

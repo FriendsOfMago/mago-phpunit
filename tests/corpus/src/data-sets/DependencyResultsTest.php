@@ -14,6 +14,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Depends;
 use PHPUnit\Framework\Attributes\DependsExternal;
 use PHPUnit\Framework\Attributes\DependsUsingDeepClone;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class DependencyResultsTest extends TestCase
@@ -375,5 +376,34 @@ final class TaggedDependencyTest extends TestCase
     public function testUse(string $value): void
     {
         $this->assertNotSame('', $value);
+    }
+}
+
+// Corpus: PHPUnit 11 and later.
+
+/**
+ * PHPUnit 11 and later don't pass a result for a test that returns `void`, also when the test gets data.
+ */
+final class VoidDataDependencyTest extends TestCase
+{
+    #[TestWith([1])]
+    public function testVoidData(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    #[Depends('testVoidData')]
+    #[DataProvider('namedRows')]
+    public function testAfterVoidData(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * @return array<string, array{number: int}>
+     */
+    public static function namedRows(): array
+    {
+        return ['a' => ['number' => 1]];
     }
 }

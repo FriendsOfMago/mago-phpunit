@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace MagoPHPUnit\Analyzer\TestClass\DataSets;
 
 use Mago\Sdk\Analyzer\Metadata\MethodMetadataProjection;
+use Mago\Sdk\Analyzer\TypeComparator;
+use Mago\Sdk\SourceLocation;
 use Mago\Sdk\Span;
 use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Analyzer\TestClass\TestClass;
@@ -16,6 +18,8 @@ use function count;
  * Reports the data sets of a test, from its data providers or its `#[TestWith*]` sets, that don't fit its parameters.
  *
  * @internal
+ *
+ * @mago-expect lint:cyclomatic-complexity
  */
 final class DataSetCheck
 {
@@ -26,10 +30,14 @@ final class DataSetCheck
     /**
      * Reports the data sets that don't fit the test's parameters.
      *
+     * A data set in another file than the test is reported in its own file,
+     * and the message names the test with its class.
+     *
      * @param list<DataSet> $sets
      * @param bool $countsValues Whether to report sets with more values than parameters.
+     * @param string $file The file of the data sets. The test's file is given as `''` too.
      *
-     * @mago-expect lint:no-boolean-flag-parameter
+     * @mago-expect lint:excessive-parameter-list
      */
     public static function checkSets(
         TestClass $test,
@@ -37,49 +45,114 @@ final class DataSetCheck
         array $sets,
         bool $named,
         bool $countsValues,
+        string $file = '',
     ): void {
-        $name = $method->originalName ?? $method->name ?? '';
-        // PHPUnit stops the test at a data set that isn't an array. The other sets aren't checked
-        // in that case.
-        $notArray = DataSetMatch::notArray($sets);
-        if ($notArray !== null) {
-            [$label, $where] = $notArray;
-            $test->reporter->error(DataProviderCheck::CODE, Reporter::issue(
-                "Data set {$label} isn't an array.",
-                $where,
-                "PHPUnit stops {$name}() when one of its data sets isn't an array. Put the values of the data set "
-                . 'in an array.',
-            ));
-
-            return;
-        }
-
+        $elsewhere = $file !== '' && $file !== $test->class->location->file;
         $passed = Dependencies::passed($test, $method);
         $dependencies = $passed === null ? null : count($passed);
-        if ($passed !== null && $passed !== []) {
+        // PHPUnit stops the test at a data set that isn't an array, so the dependencies aren't checked then.
+        if ($passed !== null && $passed !== [] && DataSetMatch::notArray($sets) === null) {
             foreach (DataSetMatch::valueCounts($sets, $named) as $count) {
                 DependencyCheck::checkResults($test, $method, $passed, $count);
             }
         }
 
+        $name =
+            ($elsewhere ? "{$test->class->originalName}::" : '')
+            . ($method->originalName ?? $method->name ?? '')
+            . '()';
+        $trait = Dependencies::traitOf($test, $method->identifier->class ?? '');
+        foreach (self::problems(
+            $test->context->types,
+            $method,
+            $name,
+            $sets,
+            $named,
+            $dependencies,
+            $countsValues,
+            $trait,
+        ) as [
+            $error,
+            $message,
+            $where,
+            $help,
+        ]) {
+            $issue = Reporter::issue($message, $elsewhere ? new SourceLocation($file, $where) : $where, $help);
+            if ($error !== null) {
+                $test->reporter->error($error, $issue);
+                continue;
+            }
+
+            $test->reporter->warning(self::CODE, $issue);
+        }
+    }
+
+    /**
+     * The problems of the data sets that don't fit the test's parameters.
+     *
+     * Each problem has the code of its error, or null for a warning, its
+     * message, its span and its help text.
+     *
+     * @param string $name The test as it's named in the messages, such as `testSum()`.
+     * @param list<DataSet> $sets
+     * @param ?int $dependencies How many results of other tests come after the data, or null when it isn't known.
+     * @param bool $countsValues Whether to report sets with more values than parameters.
+     * @param ?string $trait The trait that declares the test, or null.
+     * @return list<array{?string, string, Span, string}>
+     *
+     * @mago-expect lint:excessive-parameter-list
+     * @mago-expect lint:no-boolean-flag-parameter
+     */
+    private static function problems(
+        TypeComparator $types,
+        MethodMetadataProjection $method,
+        string $name,
+        array $sets,
+        bool $named,
+        ?int $dependencies,
+        bool $countsValues,
+        ?string $trait,
+    ): array {
+        // PHPUnit stops the test at a data set that isn't an array. The other sets aren't checked
+        // in that case.
+        $notArray = DataSetMatch::notArray($sets);
+        if ($notArray !== null) {
+            [$label, $where] = $notArray;
+
+            return [[
+                DataProviderCheck::CODE,
+                "Data set {$label} isn't an array.",
+                $where,
+                "PHPUnit stops {$name} when one of its data sets isn't an array. Put the values of the data set in "
+                    . 'an array.',
+            ]];
+        }
+
+        $found = [];
         $reported = [];
-        foreach (DataSetMatch::problems($test->context->types, $method, $sets, $named, $dependencies) as [
+        foreach (DataSetMatch::problems($types, $method, $sets, $named, $dependencies, $trait) as [
             $label,
             $problem,
             $where,
             $docblock,
         ]) {
             if ($docblock) {
-                $test->reporter->warning(self::CODE, Reporter::issue(
+                $found[] = [
+                    null,
                     "Data set {$label} {$problem}",
                     $where,
-                    "PHP doesn't check the docblock types of {$name}(), so the test runs. Fix the value or the "
-                    . 'docblock type.',
-                ));
+                    "PHP doesn't check the docblock types of {$name}, so the test runs. Fix the value or the docblock "
+                        . 'type.',
+                ];
                 continue;
             }
 
-            self::report($test, $method, "Data set {$label} {$problem}", $where);
+            $found[] = [
+                self::CODE,
+                "Data set {$label} {$problem}",
+                $where,
+                "PHPUnit passes each data set to {$name} as its arguments, so the test errors out.",
+            ];
             $reported[$label] = true;
         }
 
@@ -91,28 +164,14 @@ final class DataSetCheck
                 continue;
             }
 
-            $test->reporter->warning(self::CODE, Reporter::issue(
-                "Data set {$label} has {$count} values, but {$name}() only takes {$parameters}.",
+            $found[] = [
+                null,
+                "Data set {$label} has {$count} values, but {$name} only takes {$parameters}.",
                 $where,
-                help: 'PHPUnit warns about a data set with more values than the test has parameters.',
-            ));
+                'PHPUnit warns about a data set with more values than the test has parameters.',
+            ];
         }
-    }
 
-    /**
-     * Reports a `data-provider-mismatch` error on the data set.
-     */
-    private static function report(
-        TestClass $test,
-        MethodMetadataProjection $method,
-        string $message,
-        Span $where,
-    ): void {
-        $name = $method->originalName ?? $method->name ?? '';
-        $test->reporter->error(self::CODE, Reporter::issue(
-            $message,
-            $where,
-            "PHPUnit passes each data set to {$name}() as its arguments, so the test errors out.",
-        ));
+        return $found;
     }
 }

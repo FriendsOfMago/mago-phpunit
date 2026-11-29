@@ -71,8 +71,9 @@ final class Dependencies
      * of the dependency, and why it may be null. The type is the native
      * return type of that test, or null when it doesn't have one. PHPUnit 10
      * passes null for a test that returns `void`, and every major passes null
-     * for a test that gets data, since its results are stored under the
-     * names of its data sets. A test that expects an exception may pass null.
+     * for another test that gets data, since its results are stored under
+     * the names of its data sets. A test that expects an exception may pass
+     * null.
      *
      * The results aren't known when a dependency can't be used by PHPUnit.
      * PHPUnit skips or fails the test before running it.
@@ -131,18 +132,22 @@ final class Dependencies
                 return null;
             }
 
+            // A `void` or `never` target follows the rules above whether it gets data or not. Another
+            // target that gets data passes null.
             $label = "{$class}::{$target->originalName}()";
-            $data = self::getsData($test, $target, $class, $name);
+            $type = $target->declaredReturnType?->type;
+            $data = Bottom::of($type) === null ? self::getsData($test, $target, $class, $name) : false;
             if ($data !== false) {
                 $passed[] = [$label, $data ? Type::null() : null, $where, 'null'];
                 continue;
             }
 
-            $type = $target->declaredReturnType?->type;
             if (Bottom::of($type) === null) {
+                // In a test from a trait, `self` and `static` are typed as the trait.
+                $trait = self::traitOf($test, $target->identifier->class ?? '');
                 $passed[] = [
                     $label,
-                    $type,
+                    $type !== null && $trait !== null && Types::hasObjectOf($type, $trait) ? null : $type,
                     $where,
                     self::mayExpectException($test, $class, $name) ? 'exception' : null,
                 ];
@@ -342,6 +347,18 @@ final class Dependencies
     }
 
     /**
+     * The class-like if it's a trait other than the test class, or null.
+     */
+    public static function traitOf(TestClass $test, string $class): ?string
+    {
+        if ($class === '' || strtolower($class) === strtolower($test->class->name)) {
+            return null;
+        }
+
+        return $test->codebase->traitExists($class) ? $class : null;
+    }
+
+    /**
      * The method named by a dependency attribute, or an empty string.
      *
      * A name given by a constant, such as `self::TARGET`, is read from the
@@ -358,6 +375,8 @@ final class Dependencies
 
         $where = $attribute->getArgument($external ? 1 : 0, 'methodName')?->valueLocation;
 
-        return $where === null ? '' : Types::literalName($test->context->analysis->getExpressionType($where->span));
+        return $where === null
+            ? ''
+            : Types::literalName($test->fileAnalysis($where->file ?? '')?->getExpressionType($where->span));
     }
 }

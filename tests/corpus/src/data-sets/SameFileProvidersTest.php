@@ -147,15 +147,6 @@ final class SameFileProvidersTest extends SameFileProviderBase
     {
         $this->assertNotSame('', $row->value);
     }
-
-    /**
-     * A provider in another file isn't checked, since only the test's file is read.
-     */
-    #[DataProviderExternal(ProviderBase::class, 'inherited')]
-    public function testOtherFile(string $name): void
-    {
-        $this->assertNotSame('', $name);
-    }
 }
 
 /**

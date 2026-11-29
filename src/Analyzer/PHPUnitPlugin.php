@@ -31,6 +31,7 @@ use MagoPHPUnit\Analyzer\Prophecy\ProphecyTokenHook;
 use MagoPHPUnit\Analyzer\Prophecy\ProphecyTypeTokenHook;
 use MagoPHPUnit\Analyzer\Prophecy\ProphecyUnionHook;
 use MagoPHPUnit\Analyzer\Prophecy\ProphecyYieldHook;
+use MagoPHPUnit\Analyzer\TestClass\DataSets\OtherFileProviderCheck;
 use MagoPHPUnit\Analyzer\TestClass\TestClassHook;
 
 use function array_keys;
@@ -85,6 +86,7 @@ final class PHPUnitPlugin implements Plugin
         $registry->registerNodeAnalysisHook(new AssertionFunctionHook());
 
         $registry->registerClassLikeAnalysisHook(new TestClassHook());
+        $registry->registerAfterAnalysisHook(new OtherFileProviderCheck());
 
         $registry->registerMethodReturnTypeProvider(new ProphecyCallProvider());
         $registry->registerNodeAnalysisHook(new ProphecyUnionHook());

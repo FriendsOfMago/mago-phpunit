@@ -5,17 +5,22 @@ declare(strict_types=1);
 namespace MagoPHPUnit\Analyzer\TestClass;
 
 use Mago\Sdk\Analyzer\Codebase;
+use Mago\Sdk\Analyzer\FileAnalysis;
+use Mago\Sdk\Analyzer\LifecycleContext;
 use Mago\Sdk\Analyzer\Metadata\ClassLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MethodMetadataProjection;
-use Mago\Sdk\Analyzer\NodeAnalysisContext;
+use Mago\Sdk\Analyzer\ProjectAnalysis;
 use Mago\Sdk\Analyzer\Type\Visibility;
 use Mago\Sdk\SourceLocation;
 use Mago\Sdk\Span;
+use Mago\Sdk\Syntax\SourceFile;
 use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Internal\Declaration\ClassFacts;
 use MagoPHPUnit\Internal\PHPUnitFeatures;
 use MagoPHPUnit\Internal\Text\Docblocks;
 
+use function preg_match;
+use function preg_quote;
 use function str_starts_with;
 
 /**
@@ -34,25 +39,41 @@ final class TestClass
 
     public readonly string $contents;
 
-    public readonly Reporter $reporter;
-
     private ?bool $readsAnnotations = null;
 
     /**
+     * The names of the class's tests from traits, checked with its own tests after the analysis.
+     *
+     * These tests aren't checked in the class's file.
+     *
+     * @var list<string>
+     */
+    public array $traitTests = [];
+
+    /**
+     * @param SourceFile $source The class's file.
+     * @param FileAnalysis $analysis The analysis of the class's file.
      * @param string $text The class's text with its docblock and the short
      *   names of its PHPUnit attributes. Checks match patterns against it to
      *   skip a class without anything to report.
      * @param ?Span $docblock The docblock above the class, or null when there isn't one.
+     * @param ?ProjectAnalysis $project The analysis of all files, when the
+     *   class is checked after the analysis, or null.
+     *
+     * @mago-expect lint:excessive-parameter-list
      */
     public function __construct(
         public readonly ClassLikeMetadata $class,
-        public readonly NodeAnalysisContext $context,
+        public readonly LifecycleContext $context,
+        public readonly SourceFile $source,
+        public readonly FileAnalysis $analysis,
         public readonly string $text,
         private readonly ?Span $docblock,
+        public readonly Reporter $reporter,
+        public readonly ?ProjectAnalysis $project = null,
     ) {
         $this->codebase = $context->codebase;
-        $this->contents = $context->source->contents;
-        $this->reporter = new Reporter($context);
+        $this->contents = $source->contents;
         $this->facts = new ClassFacts($class, $context->codebase);
     }
 
@@ -64,6 +85,59 @@ final class TestClass
     public function methods(): array
     {
         return $this->facts->methods();
+    }
+
+    /**
+     * The class's own methods, and its tests from traits named in `$traitTests`.
+     *
+     * @return list<MethodMetadataProjection>
+     */
+    public function methodsWithTraits(): array
+    {
+        $kept = [];
+        foreach ($this->traitTests as $name) {
+            if ($this->hidesTraitMethod($name)) {
+                continue;
+            }
+
+            $kept[] = $name;
+        }
+
+        return $this->facts->methodsWithTraits($kept);
+    }
+
+    /**
+     * Whether the class's `use` statement makes the trait method private or protected.
+     *
+     * PHPUnit doesn't run such a method, as in `testFoo as private;`. An alias
+     * with a new name, such as `testFoo as private testBar;`, leaves the
+     * method public. Mago's metadata keeps the trait's visibility, so the
+     * class's text is read.
+     */
+    public function hidesTraitMethod(string $name): bool
+    {
+        $pattern = '/(?:::|[^\w$])' . preg_quote($name, delimiter: '/') . '\s+as\s+(?:private|protected)\s*;/i';
+
+        return preg_match($pattern, $this->text) === 1;
+    }
+
+    /**
+     * The analysis of the file, or null.
+     *
+     * Only the class's own file is known while the class's file is analyzed.
+     * After the analysis, every analyzed file is known.
+     */
+    public function fileAnalysis(string $file): ?FileAnalysis
+    {
+        return $file === $this->class->location->file ? $this->analysis : $this->project?->getFile($file);
+    }
+
+    /**
+     * The source of the file, or null when its analysis isn't known.
+     */
+    public function sourceOf(string $file): ?SourceFile
+    {
+        return $file === $this->class->location->file ? $this->source : $this->fileAnalysis($file)?->getSourceFile();
     }
 
     /**

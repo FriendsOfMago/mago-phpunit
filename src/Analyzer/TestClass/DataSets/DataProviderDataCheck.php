@@ -7,27 +7,30 @@ namespace MagoPHPUnit\Analyzer\TestClass\DataSets;
 use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
 use Mago\Sdk\Analyzer\Metadata\MethodMetadataProjection;
 use Mago\Sdk\Analyzer\Type;
+use Mago\Sdk\SourceLocation;
 use Mago\Sdk\Span;
 use Mago\Sdk\Syntax\SourceFile;
 use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Analyzer\TestClass\TestClass;
 use MagoPHPUnit\Internal\PHPUnitFeatures;
+use MagoPHPUnit\Internal\Type\Types;
 use WeakMap;
 
 use function array_intersect;
 use function array_key_exists;
-use function array_slice;
+use function array_map;
 use function count;
 use function stripos;
 use function strtolower;
 
 /**
- * Checks the data sets of each test's data providers in the test's file and its closure providers.
+ * Checks the data sets of each test's data providers and its closure providers.
  *
  * @internal
  *
  * @mago-expect lint:cyclomatic-complexity
  * @mago-expect lint:kan-defect
+ * @mago-expect lint:too-many-methods
  */
 final class DataProviderDataCheck
 {
@@ -41,15 +44,17 @@ final class DataProviderDataCheck
     private function __construct() {}
 
     /**
-     * Checks each test against the data sets of its providers in the test's file and its closure providers.
+     * Checks each test against the data sets of its providers and its closure providers.
      *
      * A provider can be in the test class, a parent class, a trait or another
-     * class. Only the text of the test's file is read, so a provider in
-     * another file isn't checked.
+     * class. While the test's file is analyzed, only the text and the types
+     * of that file are known, so a provider in another file isn't checked.
+     * After the analysis, OtherFileProviderCheck runs this check again with
+     * every analyzed file known, and on the tests of the class's traits too.
      */
     public static function check(TestClass $test): void
     {
-        if (stripos($test->text, needle: 'DataProvider') === false) {
+        if ($test->project === null && stripos($test->text, needle: 'DataProvider') === false) {
             return;
         }
 
@@ -58,12 +63,24 @@ final class DataProviderDataCheck
         $sets = [];
         $stringKeys = [];
         $empty = [];
+        $files = [];
         foreach ($values as $key => $found) {
-            $sets[$key] = ProviderReturns::build($found);
-            $stringKeys[$key] = ProviderReturns::stringKeys($found);
+            $file = $providers[$key][0]->file ?? '';
+            $files[$key] = $file;
+            // The trait of the provider, or of the test for a closure provider.
+            $trait = Dependencies::traitOf(
+                $test,
+                ($providers[$key][1] ?? $providers[$key][2])->identifier->class ?? '',
+            );
+            $sets[$key] = self::outsideTrait(ProviderReturns::build($found), $trait);
+            $stringKeys[$key] = array_map(static fn(Span $span): Span|SourceLocation => self::at(
+                $test,
+                $file,
+                $span,
+            ), ProviderReturns::stringKeys($found));
             $first = $found[0] ?? null;
             if ($first !== null && ProviderReturns::empty($found)) {
-                $empty[$key] = [$providers[$key][1] ?? null, $first->span];
+                $empty[$key] = [$providers[$key][1], self::at($test, $file, $first->span)];
             }
         }
 
@@ -77,20 +94,23 @@ final class DataProviderDataCheck
         $emptyKeys = PHPUnitFeatures::rejectsEmptyDataSetKeys($test->codebase)
             ? self::reportEmptyKeys($test, $stringKeys)
             : [];
-        self::checkUses($test, $uses, $sets, $stringKeys, $emptyKeys);
+        self::checkUses($test, $uses, $sets, $files, $stringKeys, $emptyKeys);
     }
 
     /**
      * The providers used by each test, and the tests for the empty check.
      *
-     * The providers are keyed by lowercased class and name, or by offset for
-     * a closure.
+     * The providers are keyed by lowercased class and name, or by file and
+     * offset for a closure. Each has the location of its body, its method or
+     * null for a closure, and the first test that uses it.
      *
      * @return array{
-     *     list<array{MethodMetadataProjection, list<string>, list<bool|Span>}>,
-     *     array<string, array{Span, ?MethodMetadataProjection}>,
+     *     list<array{MethodMetadataProjection, list<string>, list<bool|SourceLocation>}>,
+     *     array<string, array{SourceLocation, ?MethodMetadataProjection, MethodMetadataProjection}>,
      *     list<list<string>>,
      * }
+     *
+     * @mago-expect lint:halstead
      */
     private static function uses(TestClass $test): array
     {
@@ -98,7 +118,10 @@ final class DataProviderDataCheck
         $uses = [];
         $tests = [];
         $abstract = $test->class->flags->contains(MetadataFlags::ABSTRACT);
-        foreach ($test->methods() as $method) {
+        $overridden = [];
+        $declared = null;
+        $methods = $test->project === null ? $test->methods() : $test->methodsWithTraits();
+        foreach ($methods as $method) {
             if (!$test->isTest($method)) {
                 continue;
             }
@@ -125,24 +148,35 @@ final class DataProviderDataCheck
                     continue;
                 }
 
-                $span = $closure ?? self::declaration($test, $provider);
-                if ($span === null) {
+                // PHPUnit doesn't run an abstract class. A provider named without a class is looked
+                // up in each concrete subclass, so a subclass that overrides it gives other data.
+                if ($provider !== null && $unqualified && $abstract) {
+                    $pair = strtolower(($method->name ?? '') . '::' . ($provider->name ?? ''));
+                    $declared ??= self::declaredBySubclasses($test);
+                    $overridden[$pair] ??= self::isOverridden($test, $method, $provider, $declared);
+                    if ($overridden[$pair]) {
+                        continue;
+                    }
+                }
+
+                $body = $closure ?? self::declaration($test, $provider);
+                if ($body === null) {
                     continue;
                 }
 
-                // A closure provider is keyed by the offset of its span.
+                // A closure provider is keyed by the place of its body.
                 $key = $provider === null
-                    ? "{closure}@{$span->start}"
+                    ? "{closure}@{$body->file}:{$body->span->start}"
                     : strtolower("{$provider->method->class}::{$provider->method->member}");
-                $providers[$key] ??= [$span, $provider];
+                $providers[$key] ??= [$body, $provider, $method];
                 $keys[] = $key;
                 $counts[] = $countsValues;
                 $late = $late || $unqualified && $abstract;
             }
 
             $uses[] = [$method, $keys, $counts];
-            // A provider in another file may have data. A provider not found here may
-            // have data too. All providers must be in this file for the empty check.
+            // A provider in a file that isn't known may have data. A provider not found may
+            // have data too. All providers must be known for the empty check.
             // PHPUnit doesn't run an abstract class. A provider named without a class is
             // looked up in the concrete subclass. It can be overridden there.
             if ($keys !== [] && !$late && EmptyProviders::knowsAll($test, $method, count($keys))) {
@@ -154,48 +188,140 @@ final class DataProviderDataCheck
     }
 
     /**
-     * The span of the provider's declaration in the test's file, or null.
+     * The lowercased names of the methods declared by the subclasses of the test class.
+     *
+     * @return array<string, true>
+     */
+    private static function declaredBySubclasses(TestClass $test): array
+    {
+        $names = [];
+        foreach ($test->codebase->findMethods(
+            descendantsOf: $test->class->name,
+            fields: 0,
+            declaredOnly: true,
+        ) as $found) {
+            if (strtolower($found->method->class) === strtolower($test->class->name)) {
+                continue;
+            }
+
+            $names[strtolower($found->method->member)] = true;
+        }
+
+        return $names;
+    }
+
+    /**
+     * Whether no subclass of the abstract test class runs the test with the provider.
+     *
+     * PHPUnit runs the test in each concrete subclass that doesn't override
+     * the test, and looks the provider up there. While a subclass uses the
+     * provider, its data sets are checked. An abstract subclass counts too,
+     * so the provider is checked unless every subclass overrides the test or
+     * the provider. A class without a known subclass is checked too. The
+     * subclasses are found with searches that read no fields. They're only
+     * run when a subclass declares a method with the test's or the
+     * provider's name, so an override that comes from a trait of a subclass
+     * isn't seen.
+     *
+     * @param array<string, true> $declared The lowercased names of the methods declared by the subclasses.
+     */
+    private static function isOverridden(
+        TestClass $test,
+        MethodMetadataProjection $method,
+        MethodMetadataProjection $provider,
+        array $declared,
+    ): bool {
+        if (
+            !array_key_exists(strtolower($method->name ?? ''), $declared)
+            && !array_key_exists(strtolower($provider->name ?? ''), $declared)
+        ) {
+            return false;
+        }
+
+        $codebase = $test->codebase;
+        $own = strtolower($test->class->name);
+        $runs = [];
+        foreach ($codebase->findMethods(descendantsOf: $own, name: $method->name ?? '', fields: 0) as $found) {
+            $runs[strtolower($found->method->class)] = strtolower($found->identifier->class ?? '');
+        }
+
+        $tested = strtolower($method->identifier->class ?? '');
+        $declaring = strtolower($provider->identifier->class ?? '');
+        $subclasses = 0;
+        foreach ($codebase->findMethods(descendantsOf: $own, name: $provider->name ?? '', fields: 0) as $found) {
+            $class = strtolower($found->method->class);
+            if ($class === $own) {
+                continue;
+            }
+
+            ++$subclasses;
+            if (strtolower($found->identifier->class ?? '') === $declaring && ($runs[$class] ?? '') === $tested) {
+                return false;
+            }
+        }
+
+        return $subclasses !== 0;
+    }
+
+    /**
+     * The location of the provider's declaration, or null when its file isn't known.
      *
      * A built-in method, such as `cases()` of an enum, has the span of its
      * class as its location. Its name has the same span, so it's skipped.
      */
-    private static function declaration(TestClass $test, ?MethodMetadataProjection $provider): ?Span
+    private static function declaration(TestClass $test, ?MethodMetadataProjection $provider): ?SourceLocation
     {
         $location = $provider?->location;
         $name = $provider?->nameLocation;
+        $file = $location?->file;
         if (
             $location === null
-            || !$test->inFile($location)
+            || $file === null
             || $name !== null && $name->span->start === $location->span->start
+            || $test->fileAnalysis($file) === null
         ) {
             return null;
         }
 
-        return $location->span;
+        return $location;
     }
 
     /**
-     * Whether the provider problem with the code at the span isn't reported in the file yet.
+     * The span in the test's file, or the location in another file.
+     */
+    private static function at(TestClass $test, string $file, Span $span): Span|SourceLocation
+    {
+        return $file === $test->class->location->file ? $span : new SourceLocation($file, $span);
+    }
+
+    /**
+     * Whether the provider problem with the code at the place isn't reported in the file yet.
      *
      * A provider in a trait or a parent class can be used by several test
      * classes of the file. A problem of the provider itself, such as being
      * empty, is reported once. The problem is recorded, so the next call for
-     * it returns false.
+     * it returns false. Recorded issues are all kept, and OtherFileProviderCheck
+     * drops the repeated ones.
      */
-    public static function firstReport(TestClass $test, string $code, Span $where): bool
+    public static function firstReport(TestClass $test, string $code, Span|SourceLocation $where): bool
     {
+        if ($test->reporter->recorded !== null) {
+            return true;
+        }
+
         $map = self::$reported ?? new WeakMap();
         self::$reported = $map;
 
         /** @var array<string, true> $file */
-        $file = $map[$test->context->source] ?? [];
-        $key = "{$code}:{$where->start}";
+        $file = $map[$test->source] ?? [];
+        $span = $where instanceof SourceLocation ? $where->span : $where;
+        $key = "{$code}:{$span->start}";
         if (array_key_exists($key, $file)) {
             return false;
         }
 
         $file[$key] = true;
-        $map[$test->context->source] = $file;
+        $map[$test->source] = $file;
 
         return true;
     }
@@ -203,8 +329,8 @@ final class DataProviderDataCheck
     /**
      * The typed values of each provider, and the uses with each `validateArgumentCount` flag resolved.
      *
-     * @param array<string, array{Span, ?MethodMetadataProjection}> $providers
-     * @param list<array{MethodMetadataProjection, list<string>, list<bool|Span>}> $uses
+     * @param array<string, array{SourceLocation, ?MethodMetadataProjection, MethodMetadataProjection}> $providers
+     * @param list<array{MethodMetadataProjection, list<string>, list<bool|SourceLocation>}> $uses
      * @return array{
      *     array<string, list<ReturnedValue>>,
      *     list<array{MethodMetadataProjection, list<string>, list<bool>}>,
@@ -212,39 +338,81 @@ final class DataProviderDataCheck
      */
     private static function typed(TestClass $test, array $providers, array $uses): array
     {
-        // One query fetches the types of every provider's values.
+        // One query for each file fetches the types of the values of its providers and of its
+        // `validateArgumentCount` flags left to the analysis.
         $values = [];
-        $spans = [];
-        foreach ($providers as $key => [$span]) {
-            $values[$key] = ProviderReturns::find($test->contents, $span);
+        $wanted = [];
+        foreach ($providers as $key => [$body]) {
+            $file = $body->file ?? '';
+            $values[$key] = ProviderReturns::find($test->sourceOf($file)->contents ?? '', $body->span);
             foreach ($values[$key] as $value) {
-                $spans[] = $value->span;
+                $wanted[$file][] = $value->span;
             }
         }
 
-        // The `validateArgumentCount` flags left to the analysis are put last
-        // in the query.
         $flags = [];
         foreach ($uses as [, , $counts]) {
             foreach ($counts as $count) {
-                if (!$count instanceof Span) {
+                if (!$count instanceof SourceLocation) {
                     continue;
                 }
 
                 $flags[] = $count;
+                $wanted[$count->file ?? ''][] = $count->span;
             }
         }
 
-        $wanted = [...$spans, ...$flags];
-        $types = $wanted === [] ? [] : $test->context->analysis->getMultipleExpressionTypes($wanted);
-        $next = 0;
+        $types = [];
+        foreach ($wanted as $file => $spans) {
+            $found = $test->fileAnalysis($file)?->getMultipleExpressionTypes($spans) ?? [];
+            foreach ($spans as $index => $span) {
+                $types["{$file}:{$span->start}:{$span->end}"] = $found[$index] ?? null;
+            }
+        }
+
         foreach ($values as $key => $found) {
+            $file = $providers[$key][0]->file;
             foreach ($found as $index => $value) {
-                $values[$key][$index] = $value->withType($types[$next++] ?? null);
+                $values[$key][$index] = $value->withType(
+                    $types["{$file}:{$value->span->start}:{$value->span->end}"] ?? null,
+                );
             }
         }
 
-        return [$values, self::resolveFlags($uses, array_slice($types, count($spans)))];
+        $flagTypes = [];
+        foreach ($flags as $flag) {
+            $flagTypes[] = $types["{$flag->file}:{$flag->span->start}:{$flag->span->end}"] ?? null;
+        }
+
+        return [$values, self::resolveFlags($uses, $flagTypes)];
+    }
+
+    /**
+     * The data sets, without those with an object of the trait that declares the provider.
+     *
+     * The types in a trait's code are inferred with `self` and `static` as
+     * the trait. PHPUnit calls the provider on the class that uses the trait,
+     * so such a type isn't the type of the value.
+     *
+     * @param list<DataSet> $sets
+     * @return list<DataSet>
+     */
+    private static function outsideTrait(array $sets, ?string $trait): array
+    {
+        if ($trait === null) {
+            return $sets;
+        }
+
+        $kept = [];
+        foreach ($sets as $set) {
+            if (Types::hasObjectOf($set->type, $trait)) {
+                continue;
+            }
+
+            $kept[] = $set;
+        }
+
+        return $kept;
     }
 
     /**
@@ -252,13 +420,17 @@ final class DataProviderDataCheck
      *
      * @param list<array{MethodMetadataProjection, list<string>, list<bool>}> $uses
      * @param array<string, list<DataSet>> $sets The data sets of each provider.
-     * @param array<string, array<array-key, Span>> $stringKeys The string keys of each provider.
+     * @param array<string, string> $files The file of each provider.
+     * @param array<string, array<array-key, Span|SourceLocation>> $stringKeys The string keys of each provider.
      * @param list<string> $emptyKeys The providers with a reported empty key.
+     *
+     * @mago-expect lint:excessive-parameter-list
      */
     private static function checkUses(
         TestClass $test,
         array $uses,
         array $sets,
+        array $files,
         array $stringKeys,
         array $emptyKeys,
     ): void {
@@ -290,6 +462,7 @@ final class DataProviderDataCheck
                     $sets[$key] ?? [],
                     $named,
                     countsValues: $warns && $countsValues,
+                    file: $files[$key] ?? '',
                 );
             }
         }
@@ -298,7 +471,7 @@ final class DataProviderDataCheck
     /**
      * Reports providers with a data set key `''` that is always given.
      *
-     * @param array<string, array<array-key, Span>> $stringKeys The string keys of each provider.
+     * @param array<string, array<array-key, Span|SourceLocation>> $stringKeys The string keys of each provider.
      * @return list<string> The keys of the reported providers.
      */
     private static function reportEmptyKeys(TestClass $test, array $stringKeys): array
@@ -330,8 +503,8 @@ final class DataProviderDataCheck
     /**
      * Reports the first string key given twice by a test's providers.
      *
-     * @param list<string> $keys The keys of the test's providers in the file, in order.
-     * @param array<string, array<array-key, Span>> $stringKeys The string keys of each provider.
+     * @param list<string> $keys The keys of the test's known providers, in order.
+     * @param array<string, array<array-key, Span|SourceLocation>> $stringKeys The string keys of each provider.
      * @return bool Whether a duplicate was reported.
      */
     private static function reportDuplicateKey(TestClass $test, array $keys, array $stringKeys): bool
@@ -364,10 +537,10 @@ final class DataProviderDataCheck
     }
 
     /**
-     * The uses with each `validateArgumentCount` span replaced by whether its value is `true`.
+     * The uses with each `validateArgumentCount` location replaced by whether its value is `true`.
      *
-     * @param list<array{MethodMetadataProjection, list<string>, list<bool|Span>}> $uses
-     * @param list<?Type> $types The type of each span, in the order of the uses.
+     * @param list<array{MethodMetadataProjection, list<string>, list<bool|SourceLocation>}> $uses
+     * @param list<?Type> $types The type of each location, in the order of the uses.
      * @return list<array{MethodMetadataProjection, list<string>, list<bool>}>
      */
     private static function resolveFlags(array $uses, array $types): array
@@ -378,7 +551,9 @@ final class DataProviderDataCheck
         foreach ($uses as [$method, $keys, $counts]) {
             $flags = [];
             foreach ($counts as $count) {
-                $flags[] = $count instanceof Span ? ($types[$next++] ?? null)?->getLiteralBool() === true : $count;
+                $flags[] = $count instanceof SourceLocation
+                    ? ($types[$next++] ?? null)?->getLiteralBool() === true
+                    : $count;
             }
 
             $resolved[] = [$method, $keys, $flags];

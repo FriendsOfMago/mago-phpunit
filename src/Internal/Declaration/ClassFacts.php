@@ -17,6 +17,8 @@ use function strtolower;
  * A class's metadata plus its own methods and properties, fetched on first use.
  *
  * @internal
+ *
+ * @mago-expect lint:cyclomatic-complexity
  */
 final class ClassFacts
 {
@@ -58,6 +60,32 @@ final class ClassFacts
             fields: self::METHOD_FIELDS,
             declaredOnly: true,
         );
+    }
+
+    /**
+     * The class's own methods, and the methods with the given names that it gets from traits.
+     *
+     * Each method is found on the class, so it has the name given by the
+     * class's `use` statement. Its visibility is still the trait's.
+     *
+     * @param list<string> $names
+     * @return list<MethodMetadataProjection>
+     */
+    public function methodsWithTraits(array $names): array
+    {
+        $methods = $this->methods();
+        foreach ($names as $name) {
+            $found = $this->codebase->findMethods(class: $this->class->name, name: $name, fields: self::METHOD_FIELDS);
+            foreach ($found as $method) {
+                if (strtolower($method->identifier->class ?? '') === strtolower($this->class->name)) {
+                    continue;
+                }
+
+                $methods[] = $method;
+            }
+        }
+
+        return $methods;
     }
 
     /**

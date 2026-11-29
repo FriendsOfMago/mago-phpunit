@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MagoPHPUnit\Analyzer\TestClass\DataSets;
 
 use Mago\Sdk\Analyzer\Metadata\MethodMetadataProjection;
+use Mago\Sdk\SourceLocation;
 use Mago\Sdk\Span;
 use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Analyzer\TestClass\PHPUnitAttributes;
@@ -30,9 +31,9 @@ final class EmptyProviders
     private function __construct() {}
 
     /**
-     * Whether the given number of providers in this file are all of the test's providers, and it doesn't skip when empty.
+     * Whether the given number of known providers are all of the test's providers, and it doesn't skip when empty.
      *
-     * A provider in another file, or one that isn't found, may have data.
+     * A provider in a file that isn't known, or one that isn't found, may have data.
      */
     public static function knowsAll(TestClass $test, MethodMetadataProjection $method, int $found): bool
     {
@@ -47,7 +48,8 @@ final class EmptyProviders
      * doesn't have metadata.
      *
      * @param list<list<string>> $tests The provider keys of each test, from knowsAll().
-     * @param array<string, array{?MethodMetadataProjection, Span}> $empty Each empty provider, with its first `return`.
+     * @param array<string, array{?MethodMetadataProjection, Span|SourceLocation}> $empty Each empty provider, with
+     *   its first `return`.
      */
     public static function report(TestClass $test, array $tests, array $empty): void
     {
@@ -122,8 +124,11 @@ final class EmptyProviders
      *
      * A closure provider is given as null.
      */
-    private static function reportEmpty(TestClass $test, ?MethodMetadataProjection $provider, Span $where): void
-    {
+    private static function reportEmpty(
+        TestClass $test,
+        ?MethodMetadataProjection $provider,
+        Span|SourceLocation $where,
+    ): void {
         $name = match (true) {
             $provider === null => 'closure',
             strtolower($provider->method->class) === strtolower($test->class->name) => (

@@ -97,7 +97,7 @@ final class TestWithCheck
         }
 
         // The types come back in the order of the spans above.
-        $found = $wanted === [] ? [] : $test->context->analysis->getMultipleExpressionTypes($wanted);
+        $found = $wanted === [] ? [] : $test->analysis->getMultipleExpressionTypes($wanted);
         $next = 0;
         $resolved = [];
         foreach ($tests as [$method, $sets, $mixed]) {

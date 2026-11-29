@@ -418,12 +418,11 @@ PHPUnit only warns about two cases, so they're `invalid-data-provider` warnings:
 - a `#[TestWith*]` attribute next to a `#[DataProvider*]` attribute, on PHPUnit 12.5 and later.
   PHPUnit ignores the `#[TestWith*]` data sets then.
 
-For a closure provider, and a provider declared in the test's file, the data sets are also matched
-against the test's parameters, following PHPUnit's rules for passing them. The provider can be in
-the test class, a parent class, a trait, or the class named by `#[DataProviderExternal]`, by a
-`@dataProvider Class::name` tag, or by a first-class callable in `#[DataProviderClosure]`, such as
-`Rows::cases(...)` or `parent::cases(...)`. A data set that doesn't fit is a
-`data-provider-mismatch` error:
+The data sets of a provider are also matched against the test's parameters, following PHPUnit's
+rules for passing them. The provider can be a closure, or a method of the test class, a parent
+class, a trait, or the class named by `#[DataProviderExternal]`, by a `@dataProvider Class::name`
+tag, or by a first-class callable in `#[DataProviderClosure]`, such as `Rows::cases(...)` or
+`parent::cases(...)`. A data set that doesn't fit is a `data-provider-mismatch` error:
 
 - The values go to the parameters in order. From PHPUnit 11 on, a value under a string key goes to
   the parameter of that name.
@@ -442,6 +441,12 @@ the test class, a parent class, a trait, or the class named by `#[DataProviderEx
   warning, unless the provider is declared with `#[DataProvider('cases', false)]`. PHPUnit doesn't
   allow named arguments for its attributes.
 
+For a provider declared in another file than the test, the issue is reported on the data set in
+the provider's file, once all files are analyzed. A problem of such a data set is reported once,
+even when the provider is used by several tests, also when a test in the provider's own file has
+the same problem. The warning about extra values names the test, so it's reported for each test.
+The tests of a trait are checked the same way, for each class that uses the trait.
+
 The data sets of `#[TestWith]` and `#[TestWithJson]` attributes, and of `@testWith` tags on PHPUnit
 10 and 11, are matched the same way. PHPUnit ignores them on a test with a data provider, and so
 does the extension. For a `#[TestWithJson]` attribute with JSON that isn't valid, PHPUnit stops the
@@ -457,7 +462,7 @@ each data set. The results after a data set with string keys aren't checked on P
 since PHPUnit fails the test. A dependency named by a constant, such as `#[Depends(self::TARGET)]`,
 is resolved. The results of a dependency that can't be used by PHPUnit aren't matched, and neither
 are the results passed to the tests of a class with its own `invokeTestMethod()` or to a test
-declared in a trait.
+declared in a trait without a data provider attribute.
 
 A dependency on a test that PHPUnit can't find is an `invalid-dependency` error: a class that
 doesn't exist or isn't a test case, a method that doesn't exist, isn't public or isn't a test, or a
@@ -611,9 +616,15 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
 - `$prophecy->willExtend(Foo::class);` on its own line types the prophecy as both the old class and
   `Foo`, because Mago can narrow a variable's type but not remove part of it. A chained call gets
   `Foo` alone.
-- Data sets are only checked for providers declared in the test's file. A provider inherited from
-  a parent class or a trait in another file, or a provider in another file named by
-  `DataProviderExternal`, isn't checked.
+- A provider in a file that isn't analyzed, such as one under `includes`, isn't checked. A
+  provider in another file than the test is checked after the analysis for a test class with a
+  provider attribute that names such a provider or a closure, or with a test from a trait that has
+  a provider attribute. A provider in another file named only by `@dataProvider` tags in a class
+  without such an attribute isn't checked, and neither is a test from a trait with only a tag. A
+  test from a trait that the class renames with `as`, such as one excluded by `insteadof` and run
+  under an alias, isn't checked under its new name. A test declared in a parent class isn't
+  checked against the providers of each subclass it's run in, and a test of an abstract class
+  isn't checked against a provider that no concrete subclass uses.
 - A protected method isn't reported by `mock-undefined-method` when the file calls
   `getMockBuilder()`, `createPartialMock()`, `onlyMethods()`, `getMockForTrait()` or
   `getMockForAbstractClass()`, since the double may be built with one of them in a helper. On

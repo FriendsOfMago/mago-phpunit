@@ -18,6 +18,8 @@ use function strtolower;
  * Tells which provider methods PHPUnit can call, so their data sets are used.
  *
  * @internal
+ *
+ * @mago-expect lint:cyclomatic-complexity
  */
 final class CallableProviders
 {
@@ -33,8 +35,8 @@ final class CallableProviders
      * visibility doesn't matter.
      * A first-class callable in `#[DataProviderClosure]` is created in the
      * test class. It can name a private method of the test class or a
-     * protected method of a parent, but the method must be static and can't
-     * have a required parameter. These problems are reported by
+     * protected method of a parent or a subclass, but the method must be
+     * static and can't have a required parameter. These problems are reported by
      * DataProviderCheck, ClosureProviderCheck or Mago.
      *
      * @mago-expect lint:no-boolean-flag-parameter
@@ -66,9 +68,9 @@ final class CallableProviders
      *
      * A private method found on the test class is its own or comes from one
      * of its traits, since a parent's private methods aren't inherited. A
-     * protected method can be named on the test class or on a parent. A
-     * protected method of another class can still be named when it overrides
-     * one of a shared parent, which isn't followed here.
+     * protected method can be named on the test class, a parent or a
+     * subclass. A protected method of another class can still be named when
+     * it overrides one of a shared parent, which isn't followed here.
      */
     private static function isVisibleFrom(TestClass $test, MethodMetadataProjection $provider): bool
     {
@@ -78,9 +80,20 @@ final class CallableProviders
         return match ($provider->visibility) {
             Visibility::Private => $own,
             Visibility::Protected => $own
-                || in_array($found, array_map(strtolower(...), $test->class->parentClasses), strict: true),
+                || in_array($found, array_map(strtolower(...), $test->class->parentClasses), strict: true)
+                || self::isSubclass($test, $provider->method->class),
             default => true,
         };
+    }
+
+    /**
+     * Whether the class extends the test class.
+     */
+    private static function isSubclass(TestClass $test, string $class): bool
+    {
+        $parents = $test->codebase->getClassLike($class)->parentClasses ?? [];
+
+        return in_array(strtolower($test->class->name), array_map(strtolower(...), $parents), strict: true);
     }
 
     /**

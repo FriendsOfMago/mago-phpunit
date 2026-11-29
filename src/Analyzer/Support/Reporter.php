@@ -11,6 +11,8 @@ use Mago\Sdk\SourceLocation;
 use Mago\Sdk\Span;
 use MagoPHPUnit\Internal\Text\Utf8Issue;
 
+use function array_slice;
+
 /**
  * Reports check and hook findings on the current lifecycle context.
  *
@@ -18,8 +20,16 @@ use MagoPHPUnit\Internal\Text\Utf8Issue;
  */
 final class Reporter
 {
+    /**
+     * @param ?string $file The file of an issue placed by a span alone. It's
+     *   needed after the analysis, where there isn't a current file.
+     * @param ?RecordedIssues $recorded Where the issues are kept instead of
+     *   being reported, or null to report them.
+     */
     public function __construct(
         private readonly LifecycleContext $context,
+        private readonly ?string $file = null,
+        public readonly ?RecordedIssues $recorded = null,
     ) {}
 
     /**
@@ -27,7 +37,7 @@ final class Reporter
      */
     public function error(string $code, Issue $issue): void
     {
-        self::report($this->context, Level::Error, $code, $issue);
+        $this->emit(Level::Error, $code, $issue);
     }
 
     /**
@@ -35,7 +45,53 @@ final class Reporter
      */
     public function warning(string $code, Issue $issue): void
     {
-        self::report($this->context, Level::Warning, $code, $issue);
+        $this->emit(Level::Warning, $code, $issue);
+    }
+
+    /**
+     * Reports the issue, or keeps it when the issues are recorded.
+     */
+    private function emit(Level $level, string $code, Issue $issue): void
+    {
+        $issue = $this->file === null ? $issue : self::inFile($issue, $this->file);
+        if ($this->recorded !== null) {
+            $this->recorded->add($level, $code, $issue);
+
+            return;
+        }
+
+        self::report($this->context, $level, $code, $issue);
+    }
+
+    /**
+     * The issue with the file set on each of its annotations that doesn't have one.
+     */
+    private static function inFile(Issue $issue, string $file): Issue
+    {
+        $primary = $issue->annotations[0];
+        $placed = Issue::at(
+            $issue->message,
+            new SourceLocation($primary->file ?? $file, $primary->span),
+            $primary->message,
+        );
+        foreach ($issue->notes as $note) {
+            $placed = $placed->withNote($note);
+        }
+
+        foreach (array_slice($issue->annotations, offset: 1) as $annotation) {
+            $placed = $placed->withSecondaryLocation(
+                new SourceLocation($annotation->file ?? $file, $annotation->span),
+                $annotation->message,
+            );
+        }
+
+        foreach ($issue->edits as $edit) {
+            $placed = $placed->withEdit($edit);
+        }
+
+        $placed = $issue->help === null ? $placed : $placed->withHelp($issue->help);
+
+        return $issue->link === null ? $placed : $placed->withLink($issue->link);
     }
 
     /**

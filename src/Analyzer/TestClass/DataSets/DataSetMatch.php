@@ -53,7 +53,10 @@ final class DataSetMatch
      *
      * @param list<DataSet> $sets
      * @param ?int $dependencies How many results of other tests come after the data, or null when it isn't known.
+     * @param ?string $trait The trait that declares the test, or null.
      * @return list<array{string, string, Span, bool}>
+     *
+     * @mago-expect lint:excessive-parameter-list
      */
     public static function problems(
         TypeComparator $types,
@@ -61,6 +64,7 @@ final class DataSetMatch
         array $sets,
         bool $named,
         ?int $dependencies,
+        ?string $trait = null,
     ): array {
         // PHPUnit passes each data set as the test's arguments in order. PHPUnit 11 and later pass
         // string-keyed values by parameter name. Dependency results are passed after the data. A value
@@ -92,7 +96,7 @@ final class DataSetMatch
                 continue;
             }
 
-            foreach (self::match($parameters, $values, $dependencies ?? count($parameters)) as $found) {
+            foreach (self::match($parameters, $values, $dependencies ?? count($parameters), $trait) as $found) {
                 if ($found[0] === 'problem') {
                     $problems[] = [$set->label, $found[1], $set->where, false];
                     continue;
@@ -256,9 +260,10 @@ final class DataSetMatch
      *
      * @param list<ParameterMetadata> $parameters
      * @param array{list<Type>, array<string, Type>} $values
+     * @param ?string $trait The trait that declares the test, or null.
      * @return list<array{'compare', ParameterMetadata, Type, ?Type, ?Type}|array{'problem', string}> Values with the parameter's native and docblock types, or problems.
      */
-    private static function match(array $parameters, array $values, int $dependencies): array
+    private static function match(array $parameters, array $values, int $dependencies, ?string $trait): array
     {
         [$positional, $named] = $values;
         $found = [];
@@ -290,7 +295,7 @@ final class DataSetMatch
                 continue;
             }
 
-            $types = self::types($parameter);
+            $types = self::types($parameter, $trait);
             if ($types !== null) {
                 $found[] = ['compare', $parameter, $value, ...$types];
             }
@@ -305,7 +310,7 @@ final class DataSetMatch
         }
 
         // A variadic parameter takes the leftover positional and named values.
-        $types = self::types($variadic);
+        $types = self::types($variadic, $trait);
         if ($types === null) {
             return $found;
         }
@@ -323,17 +328,22 @@ final class DataSetMatch
      *
      * The docblock type is left out when it depends on a template, a type
      * alias, a class constant or a conditional type, since its real type
-     * isn't known here.
+     * isn't known here. In a test from a trait, `static` in a docblock type
+     * is the trait, so a docblock type that names the trait is left out too.
      *
      * @return array{?Type, ?Type}|null
      */
-    private static function types(ParameterMetadata $parameter): ?array
+    private static function types(ParameterMetadata $parameter, ?string $trait): ?array
     {
         $native = $parameter->declaredType?->type;
         $declared = $parameter->type;
-        $docblock = $declared !== null && $declared->fromDocblock && SettledType::is($declared->type)
-            ? $declared->type
-            : null;
+        $docblock =
+            $declared !== null
+            && $declared->fromDocblock
+            && SettledType::is($declared->type)
+            && ($trait === null || !Types::hasObjectOf($declared->type, $trait))
+                ? $declared->type
+                : null;
 
         return $native === null && $docblock === null ? null : [$native, $docblock];
     }

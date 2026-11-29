@@ -6,9 +6,16 @@ namespace MagoPHPUnit\Analyzer\TestClass;
 
 use Mago\Sdk\Analyzer\ClassLikeAnalysisHook;
 use Mago\Sdk\Analyzer\ClassLikeTarget;
+use Mago\Sdk\Analyzer\FileAnalysis;
 use Mago\Sdk\Analyzer\FileAnalysisRequirement;
+use Mago\Sdk\Analyzer\LifecycleContext;
 use Mago\Sdk\Analyzer\NodeAnalysisContext;
+use Mago\Sdk\Analyzer\ProjectAnalysis;
+use Mago\Sdk\Span;
+use Mago\Sdk\Syntax\Node;
 use Mago\Sdk\Syntax\NodeKind;
+use Mago\Sdk\Syntax\SourceFile;
+use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Analyzer\TestClass\Covers\CoversCheck;
 use MagoPHPUnit\Analyzer\TestClass\DataSets\DataProviderCheck;
 use MagoPHPUnit\Analyzer\TestClass\DataSets\DataProviderDataCheck;
@@ -65,6 +72,8 @@ final class TestClassHook implements ClassLikeAnalysisHook
 
     /**
      * Runs each class check on a test class.
+     *
+     * @mago-expect lint:halstead
      */
     public function analyze(NodeAnalysisContext $context): void
     {
@@ -72,32 +81,11 @@ final class TestClassHook implements ClassLikeAnalysisHook
             return;
         }
 
-        // The class node's span doesn't include its docblock, so the text
-        // starts at the docblock.
-        $source = $context->source;
-        $span = $context->node->span;
-        $docblock = Docblocks::beforeFirst($source->contents, $span->start);
-        $start = $docblock->start ?? $span->start;
-        $text = substr($source->contents, $start, $span->end - $start) . self::attributeNames($context);
-        // Skip a class without anything to report, so a plain test class costs
-        // one pattern match.
-        if (preg_match(self::MAY_REPORT, $text) !== 1) {
+        $test = self::testClass($context, $context->analysis, $context->source, $context->node, new Reporter($context));
+        if ($test === null) {
             return;
         }
 
-        // Most test classes only have a `setUp()` that starts with the
-        // parent call. That's read from the text, so such a class doesn't
-        // cost a query.
-        if (preg_match(self::BEYOND_PARENT_CALLS, $text) !== 1 && ParentCallCheck::neverMissing($source->contents)) {
-            return;
-        }
-
-        $class = DeclaredClass::resolve($source, $context->node, $context->codebase);
-        if ($class === null) {
-            return;
-        }
-
-        $test = new TestClass($class, $context, $text, $docblock);
         DataProviderCheck::check($test);
         DataProviderDataCheck::check($test);
         TestWithCheck::check($test);
@@ -110,15 +98,96 @@ final class TestClassHook implements ClassLikeAnalysisHook
     }
 
     /**
+     * The test class declared by the class node, or null when the checks don't have anything to report on it.
+     *
+     * The node must be a class that extends `TestCase`. The class is also
+     * built after the analysis, with the same rules, to find what was
+     * reported while its file was analyzed.
+     */
+    public static function testClass(
+        LifecycleContext $context,
+        FileAnalysis $analysis,
+        SourceFile $source,
+        Node $node,
+        Reporter $reporter,
+    ): ?TestClass {
+        [$text, $docblock] = self::text($source, $node);
+        // Skip a class without anything to report, so a plain test class costs
+        // one pattern match.
+        if (preg_match(self::MAY_REPORT, $text) !== 1) {
+            return null;
+        }
+
+        // Most test classes only have a `setUp()` that starts with the
+        // parent call. That's read from the text, so such a class doesn't
+        // cost a query.
+        if (preg_match(self::BEYOND_PARENT_CALLS, $text) !== 1 && ParentCallCheck::neverMissing($source->contents)) {
+            return null;
+        }
+
+        $class = DeclaredClass::resolve($source, $node, $context->codebase);
+
+        return $class === null
+            ? null
+            : new TestClass($class, $context, $source, $analysis, $text, $docblock, $reporter);
+    }
+
+    /**
+     * The test class declared by the class node, or null when it isn't found.
+     *
+     * The text isn't checked for anything to report, so a class whose checks
+     * depend on other files is built too.
+     *
+     * @param ProjectAnalysis $project The analysis of all files.
+     *
+     * @mago-expect lint:excessive-parameter-list
+     */
+    public static function declared(
+        LifecycleContext $context,
+        FileAnalysis $analysis,
+        SourceFile $source,
+        Node $node,
+        Reporter $reporter,
+        ProjectAnalysis $project,
+    ): ?TestClass {
+        [$text, $docblock] = self::text($source, $node);
+        $class = DeclaredClass::resolve($source, $node, $context->codebase);
+
+        return $class === null
+            ? null
+            : new TestClass($class, $context, $source, $analysis, $text, $docblock, $reporter, $project);
+    }
+
+    /**
+     * The class's text with its docblock and the short names of its PHPUnit attributes, and its docblock.
+     *
+     * The class node's span doesn't include its docblock, so the text starts
+     * at the docblock.
+     *
+     * @return array{string, ?Span}
+     */
+    private static function text(SourceFile $source, Node $node): array
+    {
+        $span = $node->span;
+        $docblock = Docblocks::beforeFirst($source->contents, $span->start);
+        $start = $docblock->start ?? $span->start;
+
+        return [
+            substr($source->contents, $start, $span->end - $start) . self::attributeNames($source, $node),
+            $docblock,
+        ];
+    }
+
+    /**
      * The short names of the PHPUnit attributes in the class, one per line.
      *
      * An attribute imported under an alias only appears by the alias in the
      * text. Adding its real name lets the check patterns match it.
      */
-    private static function attributeNames(NodeAnalysisContext $context): string
+    private static function attributeNames(SourceFile $source, Node $node): string
     {
         $names = '';
-        foreach ($context->source->getResolvedNames($context->node) as $resolved) {
+        foreach ($source->getResolvedNames($node) as $resolved) {
             if (stripos($resolved->name, PHPUnitAttributes::NAMESPACE) !== 0) {
                 continue;
             }

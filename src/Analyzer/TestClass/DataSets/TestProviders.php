@@ -6,7 +6,9 @@ namespace MagoPHPUnit\Analyzer\TestClass\DataSets;
 
 use Mago\Sdk\Analyzer\Metadata\AttributeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MethodMetadataProjection;
+use Mago\Sdk\SourceLocation;
 use Mago\Sdk\Span;
+use Mago\Sdk\Syntax\SourceFile;
 use MagoPHPUnit\Analyzer\TestClass\PHPUnitAttributes;
 use MagoPHPUnit\Analyzer\TestClass\TestClass;
 use MagoPHPUnit\Internal\PHPUnitFeatures;
@@ -36,14 +38,14 @@ final class TestProviders
     /**
      * The providers of the test method, with their flags.
      *
-     * Each provider has its class, its method name or the span of its
+     * Each provider has its class, its method name or the location of its
      * closure, its count flag, whether the class name is omitted, and whether
      * it's a first-class callable in `#[DataProviderClosure]`. The
      * class is null for a provider looked up in the test class. A closure that
      * is a first-class callable, such as `self::cases(...)` or
      * `Rows::cases(...)`, is given by the class and the method's name.
      *
-     * @return list<array{?string, string, ?Span, bool|Span, bool, bool}>
+     * @return list<array{?string, string, ?SourceLocation, bool|SourceLocation, bool, bool}>
      */
     public static function of(TestClass $test, MethodMetadataProjection $method): array
     {
@@ -74,12 +76,17 @@ final class TestProviders
 
         $closures = PHPUnitFeatures::hasClosureProviders($test->codebase);
         foreach ($closures ? PHPUnitAttributes::of($method, name: 'DataProviderClosure') : [] as $attribute) {
-            $closure = $attribute->getArgument(0, 'closure')?->valueLocation?->span;
+            $closure = $attribute->getArgument(0, 'closure')?->valueLocation;
             if ($closure === null) {
                 continue;
             }
 
-            $callable = self::classCallable($test, $closure);
+            $source = $test->sourceOf($closure->file ?? '');
+            if ($source === null) {
+                continue;
+            }
+
+            $callable = self::classCallable($test, $closure->span, $source);
             $found[] = $callable === null
                 ? [null, '', $closure, self::countsValues($attribute), false, false]
                 : [$callable[0], $callable[1], null, self::countsValues($attribute), false, true];
@@ -101,14 +108,14 @@ final class TestProviders
      * Whether PHPUnit counts the values of each data set of the attribute's provider.
      *
      * PHPUnit counts them unless `validateArgumentCount` is false. A flag
-     * that isn't a literal is given as its span, for the analysis.
+     * that isn't a literal is given as its location, for the analysis.
      */
-    private static function countsValues(AttributeMetadata $attribute, int $index = 1): bool|Span
+    private static function countsValues(AttributeMetadata $attribute, int $index = 1): bool|SourceLocation
     {
         $validate = $attribute->getArgument($index, 'validateArgumentCount');
         $literal = $validate?->valueType?->getLiteralBool();
 
-        return $validate === null ? true : $literal ?? $validate->valueLocation->span ?? false;
+        return $validate === null ? true : $literal ?? $validate->valueLocation ?? false;
     }
 
     /**
@@ -118,11 +125,12 @@ final class TestProviders
      * class. Another class name is resolved through the file's imports. PHP
      * doesn't allow `static` there. A name that can't be resolved gives null.
      *
+     * @param SourceFile $source The file of the closure.
      * @return array{?string, string}|null
      */
-    public static function classCallable(TestClass $test, Span $closure): ?array
+    public static function classCallable(TestClass $test, Span $closure, SourceFile $source): ?array
     {
-        $text = substr($test->contents, $closure->start, $closure->length());
+        $text = substr($source->contents, $closure->start, $closure->length());
         $matches = [];
         if (
             preg_match('/^\s*([\w\\\\]+)\s*::\s*(\w+)\s*\(\s*\.\.\.\s*\)\s*$/', $text, $matches, PREG_OFFSET_CAPTURE)
@@ -145,7 +153,7 @@ final class TestProviders
         }
 
         $start = $closure->start + $offset;
-        $resolved = $test->context->source->getResolvedName(new Span($start, $start + strlen($written)))?->name;
+        $resolved = $source->getResolvedName(new Span($start, $start + strlen($written)))?->name;
         if ($resolved === null) {
             return null;
         }
