@@ -15,40 +15,60 @@ use function explode;
 use function ltrim;
 use function preg_match;
 use function str_contains;
-use function strrpos;
+use function strlen;
 use function strtolower;
 use function substr;
 
+use const PREG_OFFSET_CAPTURE;
+
 /**
- * Finds the data providers of a test in its class, including closure providers.
+ * Finds the data providers of a test, including closure providers.
  *
  * @internal
  *
  * @mago-expect lint:cyclomatic-complexity
+ * @mago-expect lint:kan-defect
  */
 final class TestProviders
 {
     private function __construct() {}
 
     /**
-     * The providers of the test method in the test class, with their flags.
+     * The providers of the test method, with their flags.
      *
-     * Each provider has its method name, or the span of its closure, its
-     * count flag, and whether the class name is omitted. A closure that only
-     * calls a method of the class, such as `self::cases(...)`, is given by
-     * the method's name.
+     * Each provider has its class, its method name or the span of its
+     * closure, its count flag, whether the class name is omitted, and whether
+     * it's a first-class callable in `#[DataProviderClosure]`. The
+     * class is null for a provider looked up in the test class. A closure that
+     * is a first-class callable, such as `self::cases(...)` or
+     * `Rows::cases(...)`, is given by the class and the method's name.
      *
-     * @return list<array{string, ?Span, bool|Span, bool}>
+     * @return list<array{?string, string, ?Span, bool|Span, bool, bool}>
      */
     public static function of(TestClass $test, MethodMetadataProjection $method): array
     {
-        // Only same-class providers are included. The `DataProvider` attributes are checked. The
-        // `@dataProvider` tags are checked when annotations are parsed by PHPUnit.
+        // The `@dataProvider` tags are checked when annotations are parsed by PHPUnit.
         $found = [];
         foreach (PHPUnitAttributes::of($method, name: 'DataProvider') as $attribute) {
             $name = PHPUnitAttributes::string($attribute, index: 0, name: 'methodName');
             if ($name !== null) {
-                $found[] = [$name, null, self::countsValues($attribute), true];
+                $found[] = [null, $name, null, self::countsValues($attribute), true, false];
+            }
+        }
+
+        foreach (PHPUnitAttributes::of($method, name: 'DataProviderExternal') as $attribute) {
+            $class = PHPUnitAttributes::string($attribute, index: 0, name: 'className');
+            $name = PHPUnitAttributes::string($attribute, index: 1, name: 'methodName');
+            if ($class !== null && $name !== null) {
+                // PHP's reflection ignores a leading backslash.
+                $found[] = [
+                    ltrim($class, characters: '\\'),
+                    $name,
+                    null,
+                    self::countsValues($attribute, index: 2),
+                    false,
+                    false,
+                ];
             }
         }
 
@@ -61,19 +81,16 @@ final class TestProviders
 
             $callable = self::classCallable($test, $closure);
             $found[] = $callable === null
-                ? ['', $closure, self::countsValues($attribute), false]
-                : [$callable, null, self::countsValues($attribute), false];
+                ? [null, '', $closure, self::countsValues($attribute), false, false]
+                : [$callable[0], $callable[1], null, self::countsValues($attribute), false, true];
         }
 
         foreach ($test->methodTags($method, ['dataProvider']) as $tag) {
             $value = DataProviderCheck::tagValue($tag['value']);
             [$class, $name] = str_contains($value, '::') ? explode('::', $value, limit: 2) : ['', $value];
-            if (
-                $tag['gap'] !== ''
-                && $name !== ''
-                && ($class === '' || strtolower(ltrim($class, characters: '\\')) === strtolower($test->class->name))
-            ) {
-                $found[] = [$name, null, true, $class === ''];
+            $class = ltrim($class, characters: '\\');
+            if ($tag['gap'] !== '' && $name !== '') {
+                $found[] = [$class === '' ? null : $class, $name, null, true, $class === '', false];
             }
         }
 
@@ -86,34 +103,55 @@ final class TestProviders
      * PHPUnit counts them unless `validateArgumentCount` is false. A flag
      * that isn't a literal is given as its span, for the analysis.
      */
-    private static function countsValues(AttributeMetadata $attribute): bool|Span
+    private static function countsValues(AttributeMetadata $attribute, int $index = 1): bool|Span
     {
-        $validate = $attribute->getArgument(1, 'validateArgumentCount');
+        $validate = $attribute->getArgument($index, 'validateArgumentCount');
         $literal = $validate?->valueType?->getLiteralBool();
 
         return $validate === null ? true : $literal ?? $validate->valueLocation->span ?? false;
     }
 
     /**
-     * The method named by a first-class callable of the class, such as `self::cases(...)`, or null.
+     * The class and the method named by a first-class callable such as `self::cases(...)`, or null.
      *
-     * The class is written as `self`, its fully qualified name with a leading
-     * backslash, or its short name. PHP doesn't allow `static` there.
+     * The class is null for the test class. `parent` gives the direct parent
+     * class. Another class name is resolved through the file's imports. PHP
+     * doesn't allow `static` there. A name that can't be resolved gives null.
+     *
+     * @return array{?string, string}|null
      */
-    public static function classCallable(TestClass $test, Span $closure): ?string
+    public static function classCallable(TestClass $test, Span $closure): ?array
     {
         $text = substr($test->contents, $closure->start, $closure->length());
         $matches = [];
-        if (preg_match('/^\s*([\w\\\\]+)\s*::\s*(\w+)\s*\(\s*\.\.\.\s*\)\s*$/', $text, $matches) !== 1) {
+        if (
+            preg_match('/^\s*([\w\\\\]+)\s*::\s*(\w+)\s*\(\s*\.\.\.\s*\)\s*$/', $text, $matches, PREG_OFFSET_CAPTURE)
+            !== 1
+        ) {
             return null;
         }
 
-        $written = strtolower($matches[1]);
-        $class = strtolower($test->class->name);
-        $short = substr($class, (int) strrpos('\\' . $class, needle: '\\'));
-        $own =
-            $written === 'self' || $written === '\\' . $class || !str_contains($written, '\\') && $written === $short;
+        [$written, $offset] = $matches[1];
+        $method = $matches[2][0];
+        $lower = strtolower($written);
+        if ($lower === 'self') {
+            return [null, $method];
+        }
 
-        return $own ? $matches[2] : null;
+        if ($lower === 'parent') {
+            $parent = $test->class->directParentClass;
+
+            return $parent === null ? null : [$parent, $method];
+        }
+
+        $start = $closure->start + $offset;
+        $resolved = $test->context->source->getResolvedName(new Span($start, $start + strlen($written)))?->name;
+        if ($resolved === null) {
+            return null;
+        }
+
+        $class = ltrim($resolved, characters: '\\');
+
+        return [strtolower($class) === strtolower($test->class->name) ? null : $class, $method];
     }
 }

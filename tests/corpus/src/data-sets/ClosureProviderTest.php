@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Corpus;
 
+use Corpus\OtherClosureRows as AliasedClosureRows;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DataProviderClosure;
 use PHPUnit\Framework\TestCase;
@@ -236,10 +237,82 @@ final class ClosureProviderTest extends TestCase
     }
 
     /**
-     * A callable of another class isn't followed.
+     * The test class can be named by its short name or its full name.
+     */
+    #[DataProviderClosure(ClosureProviderTest::shortRows(...))]
+    public function testShortName(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    #[DataProviderClosure(\Corpus\ClosureProviderTest::fullRows(...))]
+    public function testFullName(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * Another class can be named by an alias or its full name.
+     */
+    #[DataProviderClosure(AliasedClosureRows::aliasRows(...))]
+    public function testAlias(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    #[DataProviderClosure(\Corpus\OtherClosureRows::fullRows(...))]
+    public function testOtherFullName(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * A provider named twice by one test is checked once.
+     */
+    #[DataProvider('twiceRows')]
+    #[DataProviderClosure(self::twiceRows(...))]
+    public function testTwice(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * PHP can't create a closure of a private method of another class, so its data isn't checked.
+     */
+    // @mago-expect analysis:invalid-method-access
+    #[DataProviderClosure(OtherClosureRows::privateRows(...))]
+    public function testOtherPrivate(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * PHPUnit calls the closure without arguments, so the data of a method with a required parameter isn't checked.
+     */
+    // @mago-expect analysis:phpunit/invalid-data-provider
+    #[DataProviderClosure(OtherClosureRows::rowsFor(...))]
+    public function testOtherRequiredParameter(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * A callable of another class is followed to its method.
      */
     #[DataProviderClosure(OtherClosureRows::rows(...))]
     public function testOtherClass(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * The method of another class must be static too.
+     */
+    // @mago-expect analysis:phpunit/invalid-data-provider
+    // @mago-expect analysis:invalid-static-method-access
+    // @mago-expect analysis:no-value
+    #[DataProviderClosure(OtherClosureRows::otherInstanceRows(...))]
+    public function testOtherClassInstance(int $number): void
     {
         $this->assertGreaterThan(0, $number);
     }
@@ -261,6 +334,33 @@ final class ClosureProviderTest extends TestCase
     }
 
     public const VALIDATE = true;
+
+    /**
+     * @return iterable<array{string}>
+     */
+    public static function shortRows(): iterable
+    {
+        // @mago-expect analysis:phpunit/data-provider-mismatch
+        yield ['word'];
+    }
+
+    /**
+     * @return iterable<array{string}>
+     */
+    public static function fullRows(): iterable
+    {
+        // @mago-expect analysis:phpunit/data-provider-mismatch
+        yield ['word'];
+    }
+
+    /**
+     * @return array<array{string}>
+     */
+    public static function twiceRows(): array
+    {
+        // @mago-expect analysis:phpunit/data-provider-mismatch(1)
+        return [['word']];
+    }
 
     /**
      * @return iterable<array{string}>
@@ -304,6 +404,146 @@ final class OtherClosureRows
      */
     public static function rows(): array
     {
+        // @mago-expect analysis:phpunit/data-provider-mismatch
         return [['word']];
+    }
+
+    /**
+     * @return array<array{int}>
+     */
+    public function otherInstanceRows(): array
+    {
+        return [[1]];
+    }
+
+    /**
+     * @return array<array{string}>
+     */
+    public static function rowsFor(string $name): array
+    {
+        return [[$name]];
+    }
+
+    /**
+     * @return array<array{string}>
+     */
+    private static function privateRows(): array
+    {
+        return [['word']];
+    }
+
+    /**
+     * @return array<array{string}>
+     */
+    public static function aliasRows(): array
+    {
+        // @mago-expect analysis:phpunit/data-provider-mismatch
+        return [['word']];
+    }
+
+    /**
+     * @return array<array{string}>
+     */
+    public static function fullRows(): array
+    {
+        // @mago-expect analysis:phpunit/data-provider-mismatch
+        return [['word']];
+    }
+}
+
+trait ClosureProviderTraitRows
+{
+    /**
+     * @return array<array{string}>
+     */
+    private static function traitPrivateRows(): array
+    {
+        // @mago-expect analysis:phpunit/data-provider-mismatch
+        return [['word']];
+    }
+
+    /**
+     * @return array<array{string}>
+     */
+    protected static function traitProtectedRows(): array
+    {
+        // @mago-expect analysis:phpunit/data-provider-mismatch
+        return [['word']];
+    }
+}
+
+/**
+ * A private or protected method of a trait used by the test class can be named by a callable.
+ */
+final class ClosureProviderTraitTest extends TestCase
+{
+    use ClosureProviderTraitRows;
+
+    #[DataProviderClosure(self::traitPrivateRows(...))]
+    public function testTraitPrivate(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    #[DataProviderClosure(self::traitProtectedRows(...))]
+    public function testTraitProtected(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+}
+
+/**
+ * A class that isn't related to the test classes and uses the trait.
+ */
+final class ClosureProviderTraitUser
+{
+    use ClosureProviderTraitRows;
+}
+
+abstract class ClosureProviderTraitBase extends TestCase
+{
+    use ClosureProviderTraitRows;
+}
+
+/**
+ * PHP can't create a closure of a private method of the parent's trait, or of a protected method of an unrelated class, so their data isn't checked.
+ */
+final class ClosureProviderTraitChildTest extends ClosureProviderTraitBase
+{
+    // @mago-expect analysis:invalid-argument
+    #[DataProviderClosure(parent::traitPrivateRows(...))]
+    public function testParentTraitPrivate(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    #[DataProviderClosure(ClosureProviderTraitUser::traitProtectedRows(...))]
+    public function testUnrelatedProtected(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+}
+
+abstract class ClosureProviderBase extends TestCase
+{
+    /**
+     * @return array<array{string}>
+     */
+    public static function parentRows(): array
+    {
+        // @mago-expect analysis:phpunit/data-provider-mismatch
+        return [['word']];
+    }
+}
+
+final class ClosureProviderParentTest extends ClosureProviderBase
+{
+    /**
+     * A `parent::` callable is followed to the parent's method.
+     */
+    #[DataProviderClosure(parent::parentRows(...))]
+    public function testParent(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
     }
 }

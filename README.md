@@ -399,11 +399,12 @@ later. An `invalid-data-provider` error is reported for:
 
 - a provider that is missing, isn't public or static, or takes arguments;
 - a closure provider with a required parameter, or with a return type that isn't iterable, and a
-  first-class callable such as `self::cases(...)` of a method that isn't static;
+  first-class callable such as `self::cases(...)` or `Rows::cases(...)` of a method that isn't
+  static;
 - a bare `@dataProvider` tag;
 - a data set that isn't an array, or that has the key `''` on PHPUnit 13;
 - the same string key in the data sets of two of a test's providers;
-- a provider without any data sets, when all of the test's providers are in its class and all are
+- a provider without any data sets, when all of the test's providers are in its file and all are
   empty. A provider attribute with `skipWhenEmpty` set to true skips the test on PHPUnit 13, so
   it isn't reported then;
 - two `#[TestWith]` data sets with the same key, on PHPUnit 11 and later;
@@ -416,8 +417,11 @@ PHPUnit only warns about two cases, so they're `invalid-data-provider` warnings:
 - a `#[TestWith*]` attribute next to a `#[DataProvider*]` attribute, on PHPUnit 12.5 and later.
   PHPUnit ignores the `#[TestWith*]` data sets then.
 
-For a provider in the same class or a closure, the data sets are also matched against the test's
-parameters, following PHPUnit's rules for passing them. A data set that doesn't fit is a
+For a closure provider, and a provider declared in the test's file, the data sets are also matched
+against the test's parameters, following PHPUnit's rules for passing them. The provider can be in
+the test class, a parent class, a trait, or the class named by `#[DataProviderExternal]`, by a
+`@dataProvider Class::name` tag, or by a first-class callable in `#[DataProviderClosure]`, such as
+`Rows::cases(...)` or `parent::cases(...)`. A data set that doesn't fit is a
 `data-provider-mismatch` error:
 
 - The values go to the parameters in order. From PHPUnit 11 on, a value under a string key goes to
@@ -592,8 +596,9 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
 - `$prophecy->willExtend(Foo::class);` on its own line types the prophecy as both the old class and
   `Foo`, because Mago can narrow a variable's type but not remove part of it. A chained call gets
   `Foo` alone.
-- Data sets are only checked for providers declared in the test's own class. Inherited providers,
-  providers in a trait and `DataProviderExternal` providers aren't.
+- Data sets are only checked for providers declared in the test's file. A provider inherited from
+  a parent class or a trait in another file, or a provider in another file named by
+  `DataProviderExternal`, isn't checked.
 - A protected method isn't reported by `mock-undefined-method` when the file calls
   `getMockBuilder()`, `createPartialMock()`, `onlyMethods()`, `getMockForTrait()` or
   `getMockForAbstractClass()`, since the double may be built with one of them in a helper. On

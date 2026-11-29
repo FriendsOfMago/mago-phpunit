@@ -38,7 +38,7 @@ final class ClosureProviderCheck
      * PHPUnit calls the closure without arguments, so a required parameter
      * makes the test error out. PHPUnit also fails the test when the result
      * isn't an array or a `Traversable`. A first-class callable such as
-     * `self::cases(...)` must name a static method.
+     * `self::cases(...)` or `Rows::cases(...)` must name a static method.
      */
     public static function check(TestClass $test): void
     {
@@ -107,16 +107,20 @@ final class ClosureProviderCheck
     /**
      * Reports a method that isn't static, or a required parameter, and
      * returns whether one was reported.
+     *
+     * @param array{?string, string}|null $callable The class and the method named by a first-class callable.
      */
     private static function reportSignature(
         TestClass $test,
         SourceLocation $where,
-        ?string $callable,
+        ?array $callable,
         ?CallableSignature $signature,
     ): bool {
-        $method = $callable === null ? null : $test->method($callable);
+        [$class, $name] = $callable ?? [null, ''];
+        $method = $callable === null ? null : DataProviderCheck::provider($test, $class ?? $test->class->name, $name);
         if ($method !== null && !$method->static) {
-            $name = $method->originalName ?? $callable;
+            $declaring = $method->identifier->class ?? $method->method->class;
+            $name = ($class === null ? '' : "{$declaring}::") . ($method->originalName ?? $name);
             self::report(
                 $test,
                 "The data provider closure names {$name}(), which isn't static.",

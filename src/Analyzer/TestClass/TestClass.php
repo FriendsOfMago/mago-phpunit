@@ -80,7 +80,7 @@ final class TestClass
      * Spans are only looked up in this file's text. An inherited method can
      * be in another file.
      */
-    private function inFile(?SourceLocation $location): bool
+    public function inFile(?SourceLocation $location): bool
     {
         return $location !== null && $location->file === $this->class->location->file;
     }

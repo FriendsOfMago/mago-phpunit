@@ -15,6 +15,7 @@ use function array_diff;
 use function array_keys;
 use function count;
 use function in_array;
+use function strtolower;
 
 /**
  * Reports data providers without data sets, for the tests whose providers are all empty.
@@ -22,15 +23,16 @@ use function in_array;
  * @internal
  *
  * @mago-expect lint:cyclomatic-complexity
+ * @mago-expect lint:kan-defect
  */
 final class EmptyProviders
 {
     private function __construct() {}
 
     /**
-     * Whether the given number of providers in this class are all of the test's providers, and it doesn't skip when empty.
+     * Whether the given number of providers in this file are all of the test's providers, and it doesn't skip when empty.
      *
-     * A provider in another class, or one that isn't found, may have data.
+     * A provider in another file, or one that isn't found, may have data.
      */
     public static function knowsAll(TestClass $test, MethodMetadataProjection $method, int $found): bool
     {
@@ -59,7 +61,10 @@ final class EmptyProviders
         }
 
         foreach ($empty as $key => [$provider, $span]) {
-            if (!in_array($key, $doomed, strict: true)) {
+            if (
+                !in_array($key, $doomed, strict: true)
+                || !DataProviderDataCheck::firstReport($test, DataProviderCheck::CODE, $span)
+            ) {
                 continue;
             }
 
@@ -119,7 +124,13 @@ final class EmptyProviders
      */
     private static function reportEmpty(TestClass $test, ?MethodMetadataProjection $provider, Span $where): void
     {
-        $name = $provider === null ? 'closure' : ($provider->originalName ?? $provider->name ?? '') . '()';
+        $name = match (true) {
+            $provider === null => 'closure',
+            strtolower($provider->method->class) === strtolower($test->class->name) => (
+                $provider->originalName ?? $provider->name ?? ''
+            ) . '()',
+            default => "{$provider->method->class}::" . ($provider->originalName ?? $provider->name ?? '') . '()',
+        };
         $test->reporter->error(DataProviderCheck::CODE, Reporter::issue(
             "The data provider {$name} doesn't return any data sets.",
             where: $where,

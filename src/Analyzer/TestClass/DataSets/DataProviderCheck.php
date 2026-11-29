@@ -184,8 +184,10 @@ final class DataProviderCheck
 
     /**
      * The provider method in the class, or null when it isn't found.
+     *
+     * The method may be inherited or come from a trait.
      */
-    private static function provider(TestClass $test, string $class, string $name): ?MethodMetadataProjection
+    public static function provider(TestClass $test, string $class, string $name): ?MethodMetadataProjection
     {
         // A provider declared by the test class is already in its method list,
         // so it doesn't need a query.

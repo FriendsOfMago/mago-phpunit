@@ -8,9 +8,11 @@ use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
 use Mago\Sdk\Analyzer\Metadata\MethodMetadataProjection;
 use Mago\Sdk\Analyzer\Type;
 use Mago\Sdk\Span;
+use Mago\Sdk\Syntax\SourceFile;
 use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Analyzer\TestClass\TestClass;
 use MagoPHPUnit\Internal\PHPUnitFeatures;
+use WeakMap;
 
 use function array_intersect;
 use function array_key_exists;
@@ -20,7 +22,7 @@ use function stripos;
 use function strtolower;
 
 /**
- * Checks the data sets of each test's data providers in the same class and its closure providers.
+ * Checks the data sets of each test's data providers in the test's file and its closure providers.
  *
  * @internal
  *
@@ -29,10 +31,21 @@ use function strtolower;
  */
 final class DataProviderDataCheck
 {
+    /**
+     * The provider problems reported in each file, keyed by code and offset.
+     *
+     * @var WeakMap<SourceFile, array<string, true>>|null
+     */
+    private static ?WeakMap $reported = null;
+
     private function __construct() {}
 
     /**
-     * Checks each test against the data sets of its providers in the same class and its closure providers.
+     * Checks each test against the data sets of its providers in the test's file and its closure providers.
+     *
+     * A provider can be in the test class, a parent class, a trait or another
+     * class. Only the text of the test's file is read, so a provider in
+     * another file isn't checked.
      */
     public static function check(TestClass $test): void
     {
@@ -70,7 +83,8 @@ final class DataProviderDataCheck
     /**
      * The providers used by each test, and the tests for the empty check.
      *
-     * The providers are keyed by lowercased name, or by offset for a closure.
+     * The providers are keyed by lowercased class and name, or by offset for
+     * a closure.
      *
      * @return array{
      *     list<array{MethodMetadataProjection, list<string>, list<bool|Span>}>,
@@ -92,15 +106,34 @@ final class DataProviderDataCheck
             $keys = [];
             $counts = [];
             $late = false;
-            foreach (TestProviders::of($test, $method) as [$name, $closure, $countsValues, $unqualified]) {
-                // A closure provider is keyed by the offset of its span.
-                $provider = $closure === null ? $test->method($name) : null;
-                $span = $closure ?? $provider?->location?->span;
+            foreach (TestProviders::of($test, $method) as [
+                $class,
+                $name,
+                $closure,
+                $countsValues,
+                $unqualified,
+                $callable,
+            ]) {
+                $provider = $closure === null
+                    ? DataProviderCheck::provider($test, $class ?? $test->class->name, $name)
+                    : null;
+                // PHPUnit stops the test before it reads the data of a provider it can't call.
+                if (
+                    $provider !== null
+                    && !CallableProviders::canBeCalled($test, $provider, $callable, $unqualified && $abstract)
+                ) {
+                    continue;
+                }
+
+                $span = $closure ?? self::declaration($test, $provider);
                 if ($span === null) {
                     continue;
                 }
 
-                $key = $closure === null ? strtolower($name) : "{closure}@{$span->start}";
+                // A closure provider is keyed by the offset of its span.
+                $key = $provider === null
+                    ? "{closure}@{$span->start}"
+                    : strtolower("{$provider->method->class}::{$provider->method->member}");
                 $providers[$key] ??= [$span, $provider];
                 $keys[] = $key;
                 $counts[] = $countsValues;
@@ -108,8 +141,8 @@ final class DataProviderDataCheck
             }
 
             $uses[] = [$method, $keys, $counts];
-            // A provider in another class may have data. A provider not found here may
-            // have data too. All providers must be in this class for the empty check.
+            // A provider in another file may have data. A provider not found here may
+            // have data too. All providers must be in this file for the empty check.
             // PHPUnit doesn't run an abstract class. A provider named without a class is
             // looked up in the concrete subclass. It can be overridden there.
             if ($keys !== [] && !$late && EmptyProviders::knowsAll($test, $method, count($keys))) {
@@ -118,6 +151,53 @@ final class DataProviderDataCheck
         }
 
         return [$uses, $providers, $tests];
+    }
+
+    /**
+     * The span of the provider's declaration in the test's file, or null.
+     *
+     * A built-in method, such as `cases()` of an enum, has the span of its
+     * class as its location. Its name has the same span, so it's skipped.
+     */
+    private static function declaration(TestClass $test, ?MethodMetadataProjection $provider): ?Span
+    {
+        $location = $provider?->location;
+        $name = $provider?->nameLocation;
+        if (
+            $location === null
+            || !$test->inFile($location)
+            || $name !== null && $name->span->start === $location->span->start
+        ) {
+            return null;
+        }
+
+        return $location->span;
+    }
+
+    /**
+     * Whether the provider problem with the code at the span isn't reported in the file yet.
+     *
+     * A provider in a trait or a parent class can be used by several test
+     * classes of the file. A problem of the provider itself, such as being
+     * empty, is reported once. The problem is recorded, so the next call for
+     * it returns false.
+     */
+    public static function firstReport(TestClass $test, string $code, Span $where): bool
+    {
+        $map = self::$reported ?? new WeakMap();
+        self::$reported = $map;
+
+        /** @var array<string, true> $file */
+        $file = $map[$test->context->source] ?? [];
+        $key = "{$code}:{$where->start}";
+        if (array_key_exists($key, $file)) {
+            return false;
+        }
+
+        $file[$key] = true;
+        $map[$test->context->source] = $file;
+
+        return true;
     }
 
     /**
@@ -196,13 +276,20 @@ final class DataProviderDataCheck
                 continue;
             }
 
+            // A provider named twice by the test, such as by `#[DataProvider]` and by a callable, is
+            // checked once. Its extra values are counted when one of the names counts them.
+            $checks = [];
             foreach ($keys as $index => $key) {
+                $checks[$key] = ($checks[$key] ?? false) || $counts[$index];
+            }
+
+            foreach ($checks as $key => $countsValues) {
                 DataSetCheck::checkSets(
                     $test,
                     $method,
                     $sets[$key] ?? [],
                     $named,
-                    countsValues: $warns && $counts[$index],
+                    countsValues: $warns && $countsValues,
                 );
             }
         }
@@ -225,6 +312,10 @@ final class DataProviderDataCheck
             }
 
             $found[] = $key;
+            if (!self::firstReport($test, DataProviderCheck::CODE, $where)) {
+                continue;
+            }
+
             $test->reporter->error(DataProviderCheck::CODE, Reporter::issue(
                 "The data set key '' is an empty string.",
                 $where,
@@ -239,7 +330,7 @@ final class DataProviderDataCheck
     /**
      * Reports the first string key given twice by a test's providers.
      *
-     * @param list<string> $keys The keys of the test's providers in the class, in order.
+     * @param list<string> $keys The keys of the test's providers in the file, in order.
      * @param array<string, array<array-key, Span>> $stringKeys The string keys of each provider.
      * @return bool Whether a duplicate was reported.
      */
