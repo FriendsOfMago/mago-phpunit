@@ -14,6 +14,7 @@ use Mago\Sdk\Span;
 use MagoPHPUnit\Analyzer\Support\KnownHierarchy;
 use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Analyzer\TestClass\TestClass;
+use MagoPHPUnit\Internal\Type\GenericParts;
 use MagoPHPUnit\Internal\Type\TypeText;
 use WeakMap;
 
@@ -27,11 +28,13 @@ use function strtolower;
  * PHPUnit passes the result of each dependency after the test's data, and
  * its test runner uses strict types. The test errors out with a `TypeError`
  * when a result doesn't fit its parameter. The result has the native return
- * type of the test it comes from.
+ * type of the test it comes from. A result that only breaks the parameter's
+ * docblock type is a warning, since PHP doesn't check docblock types.
  *
  * @internal
  *
  * @mago-expect lint:cyclomatic-complexity
+ * @mago-expect lint:kan-defect
  */
 final class DependencyCheck
 {
@@ -99,29 +102,40 @@ final class DependencyCheck
         }
 
         // A result that may fit isn't reported. That includes the null passed by a test that expects an exception.
+        // A result rejected by the native type isn't reported again for the docblock type.
         $comparisons = [];
         $pending = [];
+        // In a test from a trait, `static` in a docblock type is the trait.
+        $trait = Dependencies::traitOf($test, $method->identifier->class ?? '');
         foreach (self::parameters($method, $after, $passed) as $position => $parameter) {
             [, $type, , $null] = $passed[$position];
-            $expected = $parameter->declaredType?->type;
-            // A class whose parents aren't all known may still fit.
-            if (
-                $type === null
-                || $expected === null
-                || !KnownHierarchy::isComplete($test->codebase, $type, $expected)
-            ) {
+            $types = DataSetMatch::types($parameter, $trait);
+            if ($type === null || $types === null) {
                 continue;
             }
 
-            $comparisons[] = TypeComparison::containedBy($type, $expected);
-            $comparisons[] = TypeComparison::canBeIdentical(
-                $null === 'exception' ? Type::union($type, Type::null()) : $type,
-                $expected,
-            );
-            $pending[] = [$position, $parameter->name, $type, $expected];
+            [$native, $docblock] = $types;
+            // Mago compares a generic object or a closure with a generic or callable type more strictly than PHP runs it.
+            $docblock = $docblock !== null && GenericParts::in($type) && GenericParts::in($docblock) ? null : $docblock;
+            $result = $null === 'exception' ? Type::union($type, Type::null()) : $type;
+            $expected = [];
+            foreach (['native' => $native, 'docblock' => $docblock] as $source => $parameterType) {
+                // A class whose parents aren't all known may still fit.
+                if ($parameterType === null || !KnownHierarchy::isComplete($test->codebase, $type, $parameterType)) {
+                    continue;
+                }
+
+                $expected[$source] = [$parameterType, count($comparisons)];
+                $comparisons[] = TypeComparison::containedBy($type, $parameterType);
+                $comparisons[] = TypeComparison::canBeIdentical($result, $parameterType);
+            }
+
+            if ($expected !== []) {
+                $pending[] = [$position, $parameter->name, $type, $expected];
+            }
         }
 
-        // Each pending result has two answers. The first is contained by, and the second is can be identical.
+        // Each type has two answers in a row. The first is contained by, and the second is can be identical.
         $answers = $comparisons === [] ? [] : $test->context->types->compareMultiple($comparisons);
         $map = self::$reported ?? new WeakMap();
         self::$reported = $map;
@@ -129,30 +143,70 @@ final class DependencyCheck
         /** @var array<string, true> $reported */
         $reported = $map[$test] ?? [];
         $name = $method->originalName ?? $method->name ?? '';
-        foreach ($pending as $index => [$position, $parameter, $type, $expected]) {
+        foreach ($pending as [$position, $parameter, $type, $expected]) {
             $key = "{$name}:{$position}:{$parameter}";
-            if (
-                ($answers[2 * $index] ?? true)
-                || ($answers[(2 * $index) + 1] ?? true)
-                || array_key_exists($key, $reported)
-            ) {
-                continue;
-            }
+            foreach ($expected as $source => [$parameterType, $at]) {
+                if (($answers[$at] ?? true) || ($answers[$at + 1] ?? true) || array_key_exists($key, $reported)) {
+                    continue;
+                }
 
-            $reported[$key] = true;
-            [$target, , $where, $null] = $passed[$position];
-            $given = $null === 'null'
-                ? "PHPUnit passes null for `{$target}`"
-                : "`{$target}` returns `" . TypeText::of($type) . '`';
-            $test->reporter->error(self::CODE, Reporter::issue(
-                "{$given}, but {$parameter} of {$name}() takes `" . TypeText::of($expected) . '`.',
-                $where,
-                'PHPUnit passes the result of each dependency to the test after its data, so the test errors out with a '
-                . '`TypeError`.',
-            ));
+                $reported[$key] = true;
+                self::report(
+                    $test,
+                    $passed[$position],
+                    $type,
+                    $parameter,
+                    $name,
+                    $parameterType,
+                    $source === 'docblock',
+                );
+            }
         }
 
         $map[$test] = $reported;
+    }
+
+    /**
+     * Reports a result that doesn't fit its parameter's native type, or a warning when only the docblock type rejects it.
+     *
+     * @param array{string, ?Type, Span|SourceLocation, 'null'|'exception'|null} $result
+     *
+     * @mago-expect lint:excessive-parameter-list
+     * @mago-expect lint:no-boolean-flag-parameter
+     */
+    private static function report(
+        TestClass $test,
+        array $result,
+        Type $type,
+        string $parameter,
+        string $name,
+        Type $expected,
+        bool $docblock,
+    ): void {
+        [$target, , $where, $null] = $result;
+        $given = $null === 'null'
+            ? "PHPUnit passes null for `{$target}`"
+            : "`{$target}` returns `" . TypeText::of($type) . '`';
+        $message = $docblock
+            ? "{$given}, but the docblock type of {$parameter} of {$name}() is `" . TypeText::of($expected) . '`.'
+            : "{$given}, but {$parameter} of {$name}() takes `" . TypeText::of($expected) . '`.';
+        if ($docblock) {
+            $test->reporter->warning(self::CODE, Reporter::issue(
+                $message,
+                $where,
+                "PHP doesn't check the docblock types of {$name}(), so the test runs. Fix the return type or the "
+                . 'docblock type.',
+            ));
+
+            return;
+        }
+
+        $test->reporter->error(self::CODE, Reporter::issue(
+            $message,
+            $where,
+            'PHPUnit passes the result of each dependency to the test after its data, so the test errors out with a '
+            . '`TypeError`.',
+        ));
     }
 
     /**

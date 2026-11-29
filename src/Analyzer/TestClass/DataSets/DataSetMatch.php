@@ -333,7 +333,7 @@ final class DataSetMatch
      *
      * @return array{?Type, ?Type}|null
      */
-    private static function types(ParameterMetadata $parameter, ?string $trait): ?array
+    public static function types(ParameterMetadata $parameter, ?string $trait = null): ?array
     {
         $native = $parameter->declaredType?->type;
         $declared = $parameter->type;

@@ -248,7 +248,7 @@ Each check reports an analyzer issue with a `phpunit/` code.
 | `phpunit/assert-same-count` | warning | `assertSame($n, count($value))` or `assertSame($n, $value->count())`, where `assertCount()` is clearer |
 | `phpunit/invalid-data-provider` | error, or warning in two cases | a data provider or data set that PHPUnit can't use, listed under [Data providers](#data-providers) |
 | `phpunit/data-provider-mismatch` | error, or warning in two cases | a data set that doesn't fit the test's parameters, listed under [Data providers](#data-providers) |
-| `phpunit/dependency-mismatch` | error | a result of a test's dependency that doesn't fit its parameter, listed under [Data providers](#data-providers) |
+| `phpunit/dependency-mismatch` | error, or warning for a docblock type | a result of a test's dependency that doesn't fit its parameter, listed under [Data providers](#data-providers) |
 | `phpunit/invalid-dependency` | error, or warning for a dependency that PHPUnit always skips | a dependency on a test that PHPUnit can't find, listed under [Data providers](#data-providers) |
 | `phpunit/non-public-test` | error | a method with `#[Test]` or a `@test` tag that isn't public, which isn't run by PHPUnit. A non-public `testFoo()` is also reported when it has a PHPUnit attribute or a `@dataProvider`, `@depends` or `@testWith` tag, since PHPUnit only reads these on a test. Without them, such a method is often a helper. A hook method isn't reported |
 | `phpunit/invalid-hook-method` | error, or warning for a hook method that PHPUnit skips | a hook method that isn't run or can't be called by PHPUnit, listed under [Lifecycle methods](#lifecycle-methods) |
@@ -498,14 +498,15 @@ whole run, even on a test with a data provider.
 The result of each dependency is matched with the parameter it fills, and a result that doesn't fit
 is a `dependency-mismatch` error. PHPUnit runs the test with strict types, so the test fails with a
 `TypeError`. The result has the native return type of the test it comes from. A test that calls
-`expectException()` may pass null instead, so null is taken into account for it. A test without a
-native return type isn't checked. On PHPUnit 10, a test that returns `void` passes null. The results
-fill the first parameters of a test without data. In a test with data, they come after the values of
-each data set. The results after a data set with string keys aren't checked on PHPUnit 11 and later,
-since PHPUnit fails the test. A dependency named by a constant, such as `#[Depends(self::TARGET)]`,
-is resolved. The results of a dependency that can't be used by PHPUnit aren't matched, and neither
-are the results passed to the tests of a class with its own `invokeTestMethod()` or to a test
-declared in a trait without a data provider attribute.
+`expectException()` may pass null instead, so null is taken into account for it. A result that only
+breaks the parameter's docblock type is a warning, with the same rules as for a data set. A test
+without a native return type isn't checked. On PHPUnit 10, a test that returns `void` passes null.
+The results fill the first parameters of a test without data. In a test with data, they come after
+the values of each data set. The results after a data set with string keys aren't checked on PHPUnit
+11 and later, since PHPUnit fails the test. A dependency named by a constant, such as
+`#[Depends(self::TARGET)]`, is resolved. The results of a dependency that can't be used by PHPUnit
+aren't matched, and neither are the results passed to the tests of a class with its own
+`invokeTestMethod()` or to a test declared in a trait without a data provider attribute.
 
 A dependency on a test that PHPUnit can't find is an `invalid-dependency` error: a class that
 doesn't exist or isn't a test case, a method that doesn't exist, isn't public or isn't a test, or a

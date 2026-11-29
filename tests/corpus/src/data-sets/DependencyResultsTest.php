@@ -151,6 +151,54 @@ final class DependencyResultsTest extends TestCase
     }
 
     /**
+     * A result that only breaks the docblock type is a warning, since PHP doesn't check it.
+     *
+     * @param string $value
+     */
+    // @mago-expect analysis:phpunit/dependency-mismatch
+    #[Depends('testInt')]
+    public function testDocblockOnly($value): void
+    {
+        $this->assertNotSame('', $value);
+    }
+
+    /**
+     * The native type takes the result, but the docblock type doesn't.
+     *
+     * @param string $value
+     */
+    // @mago-expect analysis:phpunit/dependency-mismatch
+    // @mago-expect analysis:docblock-parameter-narrowing
+    #[Depends('testInt')]
+    public function testDocblockNarrower(int|string $value): void
+    {
+        $this->assertNotSame('', $value);
+    }
+
+    /**
+     * A result rejected by the native type is reported once, not again for the docblock type.
+     *
+     * @param non-empty-string $value
+     */
+    // @mago-expect analysis:phpunit/dependency-mismatch(1)
+    #[Depends('testInt')]
+    public function testNativeAndDocblock(string $value): void
+    {
+        $this->assertNotSame('', $value);
+    }
+
+    /**
+     * A result that may fit the docblock type isn't reported.
+     *
+     * @param positive-int $number
+     */
+    #[Depends('testInt')]
+    public function testDocblockMayFit(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
      * PHPUnit runs a public static test and passes its result.
      */
     // @mago-expect analysis:phpunit/dependency-mismatch
