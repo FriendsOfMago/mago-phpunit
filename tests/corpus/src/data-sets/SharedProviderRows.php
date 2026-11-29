@@ -234,6 +234,15 @@ trait SharedMixedSelfRows
     }
 }
 
+/**
+ * The class that uses this trait makes the test private and declares its provider.
+ */
+trait SharedPrivateInheritedTests
+{
+    #[DataProvider('privateInheritedRows')]
+    public function testPrivateInherited(int $number): void {}
+}
+
 final class SharedTwiceRows
 {
     public static function twiceRows(): array

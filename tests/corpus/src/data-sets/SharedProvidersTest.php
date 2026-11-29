@@ -235,6 +235,26 @@ final class SharedOwnTestTest extends SharedTestOverriddenTest
     }
 }
 
+/**
+ * PHPUnit doesn't run the private test, so its provider isn't used.
+ */
+final class SharedPrivateInheritedTest extends TestCase
+{
+    use SharedPrivateInheritedTests {
+        testPrivateInherited as private;
+    }
+
+    public static function privateInheritedRows(): array
+    {
+        return [['private inherited']];
+    }
+
+    public function testNothing(): void
+    {
+        $this->addToAssertionCount(1);
+    }
+}
+
 final class SharedTwiceTest extends TestCase
 {
     #[DataProviderExternal(SharedTwiceRows::class, 'twiceRows')]

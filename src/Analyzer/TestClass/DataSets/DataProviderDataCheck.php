@@ -41,6 +41,13 @@ final class DataProviderDataCheck
      */
     private static ?WeakMap $reported = null;
 
+    /**
+     * The names declared by the subclasses of each abstract test class, and whether each test and provider pair is unused.
+     *
+     * @var WeakMap<TestClass, array{array<string, true>|null, array<string, bool>}>|null
+     */
+    private static ?WeakMap $overrides = null;
+
     private function __construct() {}
 
     /**
@@ -51,10 +58,15 @@ final class DataProviderDataCheck
      * of that file are known, so a provider in another file isn't checked.
      * After the analysis, OtherFileProviderCheck runs this check again with
      * every analyzed file known, and on the tests of the class's traits too.
+     * An inherited test is checked against a provider declared in this class.
      */
     public static function check(TestClass $test): void
     {
-        if ($test->project === null && stripos($test->text, needle: 'DataProvider') === false) {
+        if (
+            $test->project === null
+            && stripos($test->text, needle: 'DataProvider') === false
+            && InheritedTests::providerNames($test->text) === []
+        ) {
             return;
         }
 
@@ -105,7 +117,7 @@ final class DataProviderDataCheck
      * null for a closure, and the first test that uses it.
      *
      * @return array{
-     *     list<array{MethodMetadataProjection, list<string>, list<bool|SourceLocation>}>,
+     *     list<array{MethodMetadataProjection, list<string>, list<bool|SourceLocation>, bool}>,
      *     array<string, array{SourceLocation, ?MethodMetadataProjection, MethodMetadataProjection}>,
      *     list<list<string>>,
      * }
@@ -118,8 +130,6 @@ final class DataProviderDataCheck
         $uses = [];
         $tests = [];
         $abstract = $test->class->flags->contains(MetadataFlags::ABSTRACT);
-        $overridden = [];
-        $declared = null;
         $methods = $test->project === null ? $test->methods() : $test->methodsWithTraits();
         foreach ($methods as $method) {
             if (!$test->isTest($method)) {
@@ -150,13 +160,8 @@ final class DataProviderDataCheck
 
                 // PHPUnit doesn't run an abstract class. A provider named without a class is looked
                 // up in each concrete subclass, so a subclass that overrides it gives other data.
-                if ($provider !== null && $unqualified && $abstract) {
-                    $pair = strtolower(($method->name ?? '') . '::' . ($provider->name ?? ''));
-                    $declared ??= self::declaredBySubclasses($test);
-                    $overridden[$pair] ??= self::isOverridden($test, $method, $provider, $declared);
-                    if ($overridden[$pair]) {
-                        continue;
-                    }
+                if ($provider !== null && $unqualified && $abstract && self::isUnused($test, $method, $provider)) {
+                    continue;
                 }
 
                 $body = $closure ?? self::declaration($test, $provider);
@@ -174,7 +179,7 @@ final class DataProviderDataCheck
                 $late = $late || $unqualified && $abstract;
             }
 
-            $uses[] = [$method, $keys, $counts];
+            $uses[] = [$method, $keys, $counts, false];
             // A provider in a file that isn't known may have data. A provider not found may
             // have data too. All providers must be known for the empty check.
             // PHPUnit doesn't run an abstract class. A provider named without a class is
@@ -184,7 +189,40 @@ final class DataProviderDataCheck
             }
         }
 
-        return [$uses, $providers, $tests];
+        [$inherited, $providers] = InheritedTests::uses($test, $providers);
+        // An inherited test whose providers are all declared in this class gets the empty check too,
+        // in a class that isn't abstract.
+        foreach ($abstract ? [] : $inherited as [$method, $keys]) {
+            if (!EmptyProviders::knowsAll($test, $method, count($keys))) {
+                continue;
+            }
+
+            $tests[] = $keys;
+        }
+
+        return [[...$uses, ...$inherited], $providers, $tests];
+    }
+
+    /**
+     * Whether no subclass of the abstract test class runs the test with the provider, cached for the class.
+     */
+    public static function isUnused(
+        TestClass $test,
+        MethodMetadataProjection $method,
+        MethodMetadataProjection $provider,
+    ): bool {
+        $map = self::$overrides ?? new WeakMap();
+        self::$overrides = $map;
+        /** @var array{array<string, true>|null, array<string, bool>} $entry */
+        $entry = $map[$test] ?? [null, []];
+        $pair = strtolower(($method->name ?? '') . '::' . ($provider->name ?? ''));
+        if (!array_key_exists($pair, $entry[1])) {
+            $entry[0] ??= self::declaredBySubclasses($test);
+            $entry[1][$pair] = self::isOverridden($test, $method, $provider, $entry[0]);
+            $map[$test] = $entry;
+        }
+
+        return $entry[1][$pair];
     }
 
     /**
@@ -269,7 +307,7 @@ final class DataProviderDataCheck
      * A built-in method, such as `cases()` of an enum, has the span of its
      * class as its location. Its name has the same span, so it's skipped.
      */
-    private static function declaration(TestClass $test, ?MethodMetadataProjection $provider): ?SourceLocation
+    public static function declaration(TestClass $test, ?MethodMetadataProjection $provider): ?SourceLocation
     {
         $location = $provider?->location;
         $name = $provider?->nameLocation;
@@ -330,10 +368,10 @@ final class DataProviderDataCheck
      * The typed values of each provider, and the uses with each `validateArgumentCount` flag resolved.
      *
      * @param array<string, array{SourceLocation, ?MethodMetadataProjection, MethodMetadataProjection}> $providers
-     * @param list<array{MethodMetadataProjection, list<string>, list<bool|SourceLocation>}> $uses
+     * @param list<array{MethodMetadataProjection, list<string>, list<bool|SourceLocation>, bool}> $uses
      * @return array{
      *     array<string, list<ReturnedValue>>,
-     *     list<array{MethodMetadataProjection, list<string>, list<bool>}>,
+     *     list<array{MethodMetadataProjection, list<string>, list<bool>, bool}>,
      * }
      */
     private static function typed(TestClass $test, array $providers, array $uses): array
@@ -418,7 +456,7 @@ final class DataProviderDataCheck
     /**
      * Checks the data sets of each test against its parameters.
      *
-     * @param list<array{MethodMetadataProjection, list<string>, list<bool>}> $uses
+     * @param list<array{MethodMetadataProjection, list<string>, list<bool>, bool}> $uses
      * @param array<string, list<DataSet>> $sets The data sets of each provider.
      * @param array<string, string> $files The file of each provider.
      * @param array<string, array<array-key, Span|SourceLocation>> $stringKeys The string keys of each provider.
@@ -442,7 +480,7 @@ final class DataProviderDataCheck
         // error too. A value given twice also causes an error. A key that isn't a parameter name
         // causes an error. A value rejected only by a docblock type is a warning, since PHP doesn't
         // check it.
-        foreach ($uses as [$method, $keys, $counts]) {
+        foreach ($uses as [$method, $keys, $counts, $inherited]) {
             // PHPUnit stops the test at an empty key, so its sets aren't checked.
             if (array_intersect($keys, $emptyKeys) !== [] || self::reportDuplicateKey($test, $keys, $stringKeys)) {
                 continue;
@@ -456,6 +494,20 @@ final class DataProviderDataCheck
             }
 
             foreach ($checks as $key => $countsValues) {
+                // The dependency results of an inherited test aren't matched with its data here.
+                if ($inherited) {
+                    DataSetCheck::report(
+                        $test,
+                        $method,
+                        $sets[$key] ?? [],
+                        $named,
+                        InheritedTests::dependencies($test, $method),
+                        countsValues: $warns && $countsValues,
+                        file: $files[$key] ?? '',
+                    );
+                    continue;
+                }
+
                 DataSetCheck::checkSets(
                     $test,
                     $method,
@@ -539,16 +591,16 @@ final class DataProviderDataCheck
     /**
      * The uses with each `validateArgumentCount` location replaced by whether its value is `true`.
      *
-     * @param list<array{MethodMetadataProjection, list<string>, list<bool|SourceLocation>}> $uses
+     * @param list<array{MethodMetadataProjection, list<string>, list<bool|SourceLocation>, bool}> $uses
      * @param list<?Type> $types The type of each location, in the order of the uses.
-     * @return list<array{MethodMetadataProjection, list<string>, list<bool>}>
+     * @return list<array{MethodMetadataProjection, list<string>, list<bool>, bool}>
      */
     private static function resolveFlags(array $uses, array $types): array
     {
         // A flag with an unknown value is treated as off. The warning isn't reported in that case.
         $next = 0;
         $resolved = [];
-        foreach ($uses as [$method, $keys, $counts]) {
+        foreach ($uses as [$method, $keys, $counts, $inherited]) {
             $flags = [];
             foreach ($counts as $count) {
                 $flags[] = $count instanceof SourceLocation
@@ -556,7 +608,7 @@ final class DataProviderDataCheck
                     : $count;
             }
 
-            $resolved[] = [$method, $keys, $flags];
+            $resolved[] = [$method, $keys, $flags, $inherited];
         }
 
         return $resolved;

@@ -47,7 +47,6 @@ final class DataSetCheck
         bool $countsValues,
         string $file = '',
     ): void {
-        $elsewhere = $file !== '' && $file !== $test->class->location->file;
         $passed = Dependencies::passed($test, $method);
         $dependencies = $passed === null ? null : count($passed);
         // PHPUnit stops the test at a data set that isn't an array, so the dependencies aren't checked then.
@@ -57,6 +56,29 @@ final class DataSetCheck
             }
         }
 
+        self::report($test, $method, $sets, $named, $dependencies, $countsValues, $file);
+    }
+
+    /**
+     * Reports the data sets that don't fit the test's parameters, without checking the dependency results.
+     *
+     * @param list<DataSet> $sets
+     * @param ?int $dependencies How many results of other tests come after the data, or null when it isn't known.
+     * @param bool $countsValues Whether to report sets with more values than parameters.
+     * @param string $file The file of the data sets. The test's file is given as `''` too.
+     *
+     * @mago-expect lint:excessive-parameter-list
+     */
+    public static function report(
+        TestClass $test,
+        MethodMetadataProjection $method,
+        array $sets,
+        bool $named,
+        ?int $dependencies,
+        bool $countsValues,
+        string $file = '',
+    ): void {
+        $elsewhere = $file !== '' && $file !== $test->class->location->file;
         $name =
             ($elsewhere ? "{$test->class->originalName}::" : '')
             . ($method->originalName ?? $method->name ?? '')

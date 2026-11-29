@@ -144,12 +144,7 @@ final class DataProviderCheck
         // PHPUnit looks up a provider named without a class in the class used to run the test.
         $class ??= $test->class->name;
         $provider = self::provider($test, $class, $name);
-        // PHPUnit 11 and later stop the test for an invalid provider. PHPUnit
-        // 10 only stops it for a missing provider and deprecates the other
-        // problems.
-        $stops = PHPUnitFeatures::rejectsInvalidProviders($test->codebase)
-            ? 'PHPUnit stops the test when its data provider is invalid.'
-            : 'PHPUnit 10 reports a deprecation for it, and PHPUnit 11 stops the test.';
+        $stops = self::invalidHelp($test);
         [$problem, $help] = match (true) {
             $provider === null && $late => [null, null],
             $provider === null => [
@@ -180,6 +175,19 @@ final class DataProviderCheck
                 help: 'PHPUnit warns about it and runs the provider as a test of its own.',
             ));
         }
+    }
+
+    /**
+     * The help for a provider that isn't public or static, or takes arguments.
+     *
+     * PHPUnit 11 and later stop the test for an invalid provider. PHPUnit 10
+     * only stops it for a missing provider and deprecates the other problems.
+     */
+    public static function invalidHelp(TestClass $test): string
+    {
+        return PHPUnitFeatures::rejectsInvalidProviders($test->codebase)
+            ? 'PHPUnit stops the test when its data provider is invalid.'
+            : 'PHPUnit 10 reports a deprecation for it, and PHPUnit 11 stops the test.';
     }
 
     /**

@@ -21,6 +21,7 @@ use MagoPHPUnit\Analyzer\TestClass\DataSets\DataProviderCheck;
 use MagoPHPUnit\Analyzer\TestClass\DataSets\DataProviderDataCheck;
 use MagoPHPUnit\Analyzer\TestClass\DataSets\DependencyCheck;
 use MagoPHPUnit\Analyzer\TestClass\DataSets\DependencyTargetCheck;
+use MagoPHPUnit\Analyzer\TestClass\DataSets\InheritedTests;
 use MagoPHPUnit\Analyzer\TestClass\DataSets\TestWithCheck;
 use MagoPHPUnit\Internal\Declaration\DeclaredClass;
 use MagoPHPUnit\Internal\Text\Docblocks;
@@ -122,15 +123,21 @@ final class TestClassHook implements ClassLikeAnalysisHook
     ): ?TestClass {
         [$text, $docblock] = self::text($source, $node);
         // Skip a class without anything to report, so a plain test class costs
-        // one pattern match.
-        if (preg_match(self::MAY_REPORT, $text) !== 1) {
+        // a few pattern matches. A class with a provider for an inherited test
+        // may not have anything else to report.
+        $provides = InheritedTests::providerNames($text) !== [];
+        if (!$provides && preg_match(self::MAY_REPORT, $text) !== 1) {
             return null;
         }
 
         // Most test classes only have a `setUp()` that starts with the
         // parent call. That's read from the text, so such a class doesn't
         // cost a query.
-        if (preg_match(self::BEYOND_PARENT_CALLS, $text) !== 1 && ParentCallCheck::neverMissing($source->contents)) {
+        if (
+            !$provides
+            && preg_match(self::BEYOND_PARENT_CALLS, $text) !== 1
+            && ParentCallCheck::neverMissing($source->contents)
+        ) {
             return null;
         }
 

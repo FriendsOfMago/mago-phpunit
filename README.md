@@ -479,6 +479,11 @@ tag, or by a first-class callable in `#[DataProviderClosure]`, such as `Rows::ca
   warning, unless the provider is declared with `#[DataProvider('cases', false)]`. PHPUnit doesn't
   allow named arguments for its attributes.
 
+PHPUnit looks up a provider named by `#[DataProvider]` in the class the test is run in. So a test
+inherited from a parent class or a trait is also matched against a provider of that name declared
+in the class, such as a `providerSource()` method declared in each subclass of an abstract test
+class.
+
 For a provider declared in another file than the test, the issue is reported on the data set in
 the provider's file, once all files are analyzed. A problem of such a data set is reported once,
 even when the provider is used by several tests, also when a test in the provider's own file has
@@ -671,9 +676,20 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
   a provider attribute. A provider in another file named only by `@dataProvider` tags in a class
   without such an attribute isn't checked, and neither is a test from a trait with only a tag. A
   test from a trait that the class renames with `as`, such as one excluded by `insteadof` and run
-  under an alias, isn't checked under its new name. A test declared in a parent class isn't
-  checked against the providers of each subclass it's run in, and a test of an abstract class
-  isn't checked against a provider that no concrete subclass uses.
+  under an alias, isn't checked under its new name. A test of an abstract class isn't checked
+  against a provider that every subclass overrides, through the test or the provider. An override
+  that a subclass gets from a trait is only seen when a subclass declares a method with the test's
+  or the provider's name.
+- An inherited test is matched against a provider of a subclass only when the provider is a public
+  static method declared in the body of a class and named by a `#[DataProvider]` attribute of the
+  test. A provider from a trait isn't checked, and neither is one whose name is used anywhere else
+  in its class, apart from a `parent::name()` call or a `$name` variable. A matched provider of a
+  test from a parent class is reported when it takes arguments, and when it's empty in a class
+  that isn't abstract and declares all of the test's providers. The test's dependency results
+  aren't checked. A test from a trait is also checked like the class's own tests once all files
+  are analyzed. For a test from another file with a `#[Depends]` attribute or a similar one,
+  missing values and data sets with string keys aren't reported either. A provider of an abstract
+  class is skipped in the same way as for a test of the class itself.
 - A protected method isn't reported by `mock-undefined-method` when the file calls
   `getMockBuilder()`, `createPartialMock()`, `onlyMethods()`, `getMockForTrait()` or
   `getMockForAbstractClass()`, since the double may be built with one of them in a helper. On
