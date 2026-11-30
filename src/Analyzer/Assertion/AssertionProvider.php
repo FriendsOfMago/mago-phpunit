@@ -26,6 +26,7 @@ use Mago\Sdk\Analyzer\Type;
 use Mago\Sdk\Analyzer\Type\AnyObjectType;
 use Mago\Sdk\Analyzer\Type\ArrayKey;
 use Mago\Sdk\Analyzer\Type\ArrayKeyKind;
+use Mago\Sdk\Analyzer\Type\GenericParameterType;
 use Mago\Sdk\Analyzer\Type\IterableType;
 use Mago\Sdk\Analyzer\Type\KeyedArrayType;
 use Mago\Sdk\Analyzer\Type\ListType;
@@ -37,6 +38,8 @@ use Mago\Sdk\Analyzer\Type\ScalarType;
 use Mago\Sdk\Analyzer\Type\ScalarTypeKind;
 use Mago\Sdk\Analyzer\Type\SimpleAtomicType;
 
+use function array_key_exists;
+use function array_keys;
 use function count;
 use function in_array;
 use function ltrim;
@@ -58,31 +61,33 @@ final class AssertionProvider implements MethodAssertionProvider
     private const FUNCTIONS = 'PHPUnit\Framework\\';
 
     /**
-     * The assertions, by lowercase name. The host reports names in lowercase.
+     * The assertions by lowercase name, with the name and position of the parameter they narrow.
+     *
+     * The host reports names in lowercase.
      */
     private const METHODS = [
-        'assertnotempty',
-        'assertempty',
-        'assertarrayhaskey',
-        'assertarraynothaskey',
-        'assertobjecthasproperty',
-        'assertcount',
-        'assertnotcount',
-        'assertcontainsonly',
-        'assertnotsame',
-        'assertgreaterthan',
-        'assertgreaterthanorequal',
-        'assertlessthan',
-        'assertlessthanorequal',
-        'assertcontains',
-        'assertnotcontains',
-        'assertcontainsonlyinstancesof',
-        'assertislist',
-        'assertstringcontainsstring',
-        'assertstringcontainsstringignoringcase',
-        'assertstringstartswith',
-        'assertstringendswith',
-        'assertjson',
+        'assertnotempty' => ['actual', 0],
+        'assertempty' => ['actual', 0],
+        'assertarrayhaskey' => ['array', 1],
+        'assertarraynothaskey' => ['array', 1],
+        'assertobjecthasproperty' => ['object', 1],
+        'assertcount' => ['haystack', 1],
+        'assertnotcount' => ['haystack', 1],
+        'assertcontainsonly' => ['haystack', 1],
+        'assertnotsame' => ['actual', 1],
+        'assertgreaterthan' => ['actual', 1],
+        'assertgreaterthanorequal' => ['actual', 1],
+        'assertlessthan' => ['actual', 1],
+        'assertlessthanorequal' => ['actual', 1],
+        'assertcontains' => ['needle', 0],
+        'assertnotcontains' => ['needle', 0],
+        'assertcontainsonlyinstancesof' => ['haystack', 1],
+        'assertislist' => ['array', 0],
+        'assertstringcontainsstring' => ['haystack', 1],
+        'assertstringcontainsstringignoringcase' => ['haystack', 1],
+        'assertstringstartswith' => ['string', 1],
+        'assertstringendswith' => ['string', 1],
+        'assertjson' => ['actual', 0],
     ];
 
     /**
@@ -92,7 +97,7 @@ final class AssertionProvider implements MethodAssertionProvider
     public function getTargets(): array
     {
         $targets = [];
-        foreach (self::METHODS as $method) {
+        foreach (array_keys(self::METHODS) as $method) {
             $targets[] = MethodTarget::exact(self::ASSERT, $method);
         }
 
@@ -108,7 +113,7 @@ final class AssertionProvider implements MethodAssertionProvider
     public static function functionTargets(): array
     {
         $targets = [];
-        foreach (self::METHODS as $method) {
+        foreach (array_keys(self::METHODS) as $method) {
             $targets[] = FunctionTarget::exact(self::FUNCTIONS . $method);
         }
 
@@ -124,6 +129,9 @@ final class AssertionProvider implements MethodAssertionProvider
      * on the value of an argument. Without this provider, a value checked by
      * one of them keeps its type, and every later use of it is reported.
      * phpstan-phpunit narrows all of them.
+     *
+     * A class constant isn't narrowed. Mago turns a class constant narrowed
+     * by a provider into `mixed`.
      */
     public function getAssertions(AssertionProviderContext $context): ?InvocationAssertions
     {
@@ -135,74 +143,65 @@ final class AssertionProvider implements MethodAssertionProvider
             $name = substr($name, offset: $separator + 1);
         }
 
-        [$parameter, $assertion] = match ($name) {
-            'assertnotempty' => ['$actual', new SimpleAssertion(SimpleAssertionKind::Truthy)],
-            'assertempty' => ['$actual', self::empty($context->codebase, $invocation)],
-            'assertarrayhaskey' => ['$array', self::key($invocation, ArrayKeyAssertionKind::HasKey)],
-            'assertarraynothaskey' => ['$array', self::key($invocation, ArrayKeyAssertionKind::DoesNotHaveKey)],
-            'assertobjecthasproperty' => ['$object', self::property($invocation)],
-            'assertcount' => ['$haystack', self::count($invocation, IntegerAssertionKind::HasExactCount)],
-            'assertnotcount' => ['$haystack', self::count($invocation, IntegerAssertionKind::DoesNotHaveExactCount)],
-            'assertcontainsonly' => ['$haystack', self::containsOnly($invocation)],
-            'assertnotsame' => ['$actual', ComparisonAssertions::notSame($invocation)],
-            'assertgreaterthan' => [
-                '$actual',
-                ComparisonAssertions::bound($invocation, kind: IntegerAssertionKind::IsGreaterThan, name: 'minimum'),
-            ],
-            'assertgreaterthanorequal' => [
-                '$actual',
-                ComparisonAssertions::bound(
-                    $invocation,
-                    kind: IntegerAssertionKind::IsGreaterThanOrEqual,
-                    name: 'minimum',
-                ),
-            ],
-            'assertlessthan' => [
-                '$actual',
-                ComparisonAssertions::bound($invocation, kind: IntegerAssertionKind::IsLessThan, name: 'maximum'),
-            ],
-            'assertlessthanorequal' => [
-                '$actual',
-                ComparisonAssertions::bound(
-                    $invocation,
-                    kind: IntegerAssertionKind::IsLessThanOrEqual,
-                    name: 'maximum',
-                ),
-            ],
-            'assertcontains' => ['$needle', ComparisonAssertions::contains($invocation)],
-            'assertnotcontains' => [
-                '$needle',
-                ComparisonAssertions::notContains($invocation),
-            ],
-            'assertcontainsonlyinstancesof' => [
-                '$haystack',
-                UntaggedAssertions::onlyInstancesOf($context->codebase, $invocation),
-            ],
-            'assertislist' => ['$array', UntaggedAssertions::isList($context->codebase)],
-            'assertstringcontainsstring', 'assertstringcontainsstringignoringcase' => [
-                '$haystack',
-                StringAssertions::nonEmptyHaystack($invocation, ['needle', 'haystack']),
-            ],
-            'assertstringstartswith' => [
-                '$string',
-                StringAssertions::nonEmptyHaystack($invocation, ['prefix', 'string']),
-            ],
-            'assertstringendswith' => [
-                '$string',
-                StringAssertions::nonEmptyHaystack($invocation, ['suffix', 'string']),
-            ],
-            'assertjson' => [
-                '$actual',
-                StringAssertions::nonEmpty($invocation->getArgument(0, 'actual')),
-            ],
-            default => ['', null],
+        if (!array_key_exists($name, self::METHODS)) {
+            return null;
+        }
+
+        [$parameter, $position] = self::METHODS[$name];
+        $expression = $invocation->getArgument($position, $parameter)?->expression;
+        if ($expression !== null && ClassConstants::endsWithOne($expression)) {
+            return null;
+        }
+
+        $assertion = match ($name) {
+            'assertnotempty' => new SimpleAssertion(SimpleAssertionKind::Truthy),
+            'assertempty' => self::empty($context->codebase, $invocation),
+            'assertarrayhaskey' => self::key($invocation, ArrayKeyAssertionKind::HasKey),
+            'assertarraynothaskey' => self::key($invocation, ArrayKeyAssertionKind::DoesNotHaveKey),
+            'assertobjecthasproperty' => self::property($invocation),
+            'assertcount' => self::count($invocation, IntegerAssertionKind::HasExactCount),
+            'assertnotcount' => self::count($invocation, IntegerAssertionKind::DoesNotHaveExactCount),
+            'assertcontainsonly' => self::containsOnly($invocation),
+            'assertnotsame' => ComparisonAssertions::notSame($invocation),
+            'assertgreaterthan' => ComparisonAssertions::bound(
+                $invocation,
+                kind: IntegerAssertionKind::IsGreaterThan,
+                name: 'minimum',
+            ),
+            'assertgreaterthanorequal' => ComparisonAssertions::bound(
+                $invocation,
+                kind: IntegerAssertionKind::IsGreaterThanOrEqual,
+                name: 'minimum',
+            ),
+            'assertlessthan' => ComparisonAssertions::bound(
+                $invocation,
+                kind: IntegerAssertionKind::IsLessThan,
+                name: 'maximum',
+            ),
+            'assertlessthanorequal' => ComparisonAssertions::bound(
+                $invocation,
+                kind: IntegerAssertionKind::IsLessThanOrEqual,
+                name: 'maximum',
+            ),
+            'assertcontains' => ComparisonAssertions::contains($invocation),
+            'assertnotcontains' => ComparisonAssertions::notContains($invocation),
+            'assertcontainsonlyinstancesof' => UntaggedAssertions::onlyInstancesOf($context->codebase, $invocation),
+            'assertislist' => UntaggedAssertions::isList($context->codebase),
+            'assertstringcontainsstring',
+            'assertstringcontainsstringignoringcase',
+                => StringAssertions::nonEmptyHaystack($invocation, ['needle', 'haystack']),
+            'assertstringstartswith' => StringAssertions::nonEmptyHaystack($invocation, ['prefix', 'string']),
+            'assertstringendswith' => StringAssertions::nonEmptyHaystack($invocation, ['suffix', 'string']),
+            'assertjson' => StringAssertions::nonEmpty($invocation->getArgument(0, 'actual')),
         };
 
         if ($assertion === null || $assertion === []) {
             return null;
         }
 
-        return new InvocationAssertions([$parameter => $assertion instanceof Assertion ? [$assertion] : $assertion]);
+        return new InvocationAssertions([
+            '$' . $parameter => $assertion instanceof Assertion ? [$assertion] : $assertion,
+        ]);
     }
 
     /**
@@ -228,6 +227,15 @@ final class AssertionProvider implements MethodAssertionProvider
             return null;
         }
 
+        // Mago drops each `iterable`, `object`, scalar or closure part, and
+        // each template bounded by one, from a value with a key assertion.
+        // When the value may not be an array, `mixed` or a named object,
+        // nothing is left, and the value becomes `never`.
+        [$kept, $lost] = self::keyParts($invocation->getArgument(1, 'array')->type ?? Type::mixed());
+        if ($lost && !$kept) {
+            return null;
+        }
+
         $integer = $type->getLiteralInt();
         if ($integer !== null) {
             return new ArrayKeyAssertion($kind, new ArrayKey(ArrayKeyKind::Integer, $integer));
@@ -236,6 +244,37 @@ final class AssertionProvider implements MethodAssertionProvider
         $string = $type->getLiteralString();
 
         return $string === null ? null : new ArrayKeyAssertion($kind, new ArrayKey(ArrayKeyKind::String, $string));
+    }
+
+    /**
+     * Whether the type has a part kept by a key assertion, and whether it has an `iterable` or `object` part.
+     *
+     * A template counts as its bound.
+     *
+     * @return array{bool, bool}
+     */
+    private static function keyParts(Type $type): array
+    {
+        $kept = false;
+        $lost = false;
+        foreach ($type->atomicTypes as $atomic) {
+            if ($atomic instanceof GenericParameterType) {
+                [$keptBound, $lostBound] = self::keyParts($atomic->constraint);
+                $kept = $kept || $keptBound;
+                $lost = $lost || $lostBound;
+                continue;
+            }
+
+            $kept =
+                $kept
+                || $atomic instanceof ListType
+                || $atomic instanceof KeyedArrayType
+                || $atomic instanceof MixedType
+                || $atomic instanceof NamedObjectType;
+            $lost = $lost || $atomic instanceof IterableType || $atomic instanceof AnyObjectType;
+        }
+
+        return [$kept, $lost];
     }
 
     /**

@@ -17,6 +17,8 @@ use function PHPUnit\Framework\assertNotEmpty;
 
 final class KeyAndCountAssertionsTest extends TestCase
 {
+    private const LIST = ['a', 'b'];
+
     /**
      * @return array{primary?: array{canUpload?: bool}, 3?: string}
      */
@@ -128,6 +130,94 @@ final class KeyAndCountAssertionsTest extends TestCase
         $this->assertNotCount(2, $items);
         // @mago-expect analysis:possibly-invalid-argument
         $this->takesNonEmpty($items);
+    }
+
+    /**
+     * A class constant keeps its type. Mago turns a class constant narrowed by
+     * a provider into `mixed`.
+     */
+    public function testClassConstant(): void
+    {
+        $this->assertCount(2, self::LIST);
+        $this->assertNotCount(3, static::LIST);
+        $this->assertArrayHasKey(1, KeyAndCountAssertionsTest::LIST);
+        $this->assertArrayNotHasKey(2, $this::LIST);
+        $this->assertNotCount(4, self::LIST);
+        $this->takesNonEmpty(self::LIST);
+        $this->takesNonEmpty(static::LIST);
+        $this->takesNonEmpty(KeyAndCountAssertionsTest::LIST);
+        $this->takesNonEmpty($this::LIST);
+    }
+
+    /**
+     * The variable of an assignment from a class constant is narrowed.
+     */
+    public function testAssignedClassConstant(): void
+    {
+        $this->assertNotCount(0, $items = self::LIST);
+        $this->takesNonEmpty($items);
+    }
+
+    /**
+     * An `iterable` isn't narrowed by a key assertion. Mago turns it into `never`.
+     *
+     * @param iterable<string, int> $values
+     */
+    public function testIterableKey(iterable $values): int
+    {
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->assertArrayHasKey('a', $values);
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->assertArrayNotHasKey('b', $values);
+        $sum = 0;
+        foreach ($values as $value) {
+            $sum += $value;
+        }
+
+        return $sum;
+    }
+
+    /**
+     * A template bounded by `iterable` isn't narrowed by a key assertion either.
+     *
+     * @template T of iterable<string, int>
+     * @param T $values
+     */
+    public function testIterableTemplateKey(iterable $values): int
+    {
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->assertArrayHasKey('a', $values);
+        $sum = 0;
+        foreach ($values as $value) {
+            $sum += $value;
+        }
+
+        return $sum;
+    }
+
+    /**
+     * An `iterable` with a scalar isn't narrowed by a key assertion either.
+     *
+     * @param iterable<string, int>|false $values
+     */
+    public function testIterableOrFalseKey(iterable|false $values): int
+    {
+        // @mago-expect analysis:possibly-false-argument
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->assertArrayHasKey('a', $values);
+
+        return $values === false ? 0 : 1;
+    }
+
+    /**
+     * An `object` isn't narrowed by a key assertion. It may be an `ArrayAccess`.
+     */
+    public function testObjectKey(object $value): bool
+    {
+        // @mago-expect analysis:less-specific-argument
+        $this->assertArrayHasKey('a', $value);
+
+        return $value instanceof \ArrayAccess;
     }
 
     /**
