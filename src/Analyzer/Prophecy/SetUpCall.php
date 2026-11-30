@@ -20,12 +20,6 @@ use function in_array;
  */
 final class SetUpCall
 {
-    /**
-     * How many `MethodProphecy` calls, such as `shouldBeCalled()`, are
-     * followed back to the call that sets up the method.
-     */
-    private const MAXIMUM_CHAIN = 8;
-
     private function __construct() {}
 
     /**
@@ -71,7 +65,7 @@ final class SetUpCall
     public static function method(NodeAnalysisContext $context, CallExpression $call): ?array
     {
         $expression = $call->receiver;
-        for ($step = 0; $step < self::MAXIMUM_CHAIN && $expression !== null; $step++) {
+        while ($expression !== null) {
             $setUp = CallExpression::fromExpression($context->source, $expression);
             if ($setUp === null || !$setUp->isMethod() || $setUp->receiver === null) {
                 return null;
