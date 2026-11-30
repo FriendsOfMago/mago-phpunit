@@ -43,8 +43,6 @@ final class MockUnionProvider implements
 
     private const MOCK_OBJECT = 'PHPUnit\Framework\MockObject\MockObject';
 
-    private const INVOCATION_ORDER = 'PHPUnit\Framework\MockObject\Rule\InvocationOrder';
-
     private const METHOD_NAME = '/^([\'"])([A-Za-z_][A-Za-z0-9_]*)\1$/';
 
     public const PHPUNIT = 'PHPUnit\\';
@@ -58,8 +56,13 @@ final class MockUnionProvider implements
     }
 
     /**
-     * Gives a mock call one parameter, typed `InvocationOrder` for `expects()`
-     * so that Mago checks its argument.
+     * Gives a mock call one parameter without a type.
+     *
+     * The argument isn't checked here. On an `X|MockObject` union, Mago checks
+     * it against `MockObject::expects()`. On a union with another type that
+     * declares `expects()`, such as a Mockery mock, Mago checks it against that
+     * method. On a value typed `X` alone, the call is reported by
+     * PlainMockCallHook.
      */
     public function getCallableSignature(CallableSignatureProviderContext $context): ?EffectiveCallableSignature
     {
@@ -69,9 +72,7 @@ final class MockUnionProvider implements
         }
 
         return new EffectiveCallableSignature([
-            strtolower($invocation->name) === self::EXPECTS
-                ? new CallableParameter('$invocationRule', Type::namedObject(self::INVOCATION_ORDER))
-                : new CallableParameter('$constraint'),
+            new CallableParameter(strtolower($invocation->name) === self::EXPECTS ? '$invocationRule' : '$constraint'),
         ]);
     }
 
@@ -124,8 +125,8 @@ final class MockUnionProvider implements
             return false;
         }
 
-        // Any argument to `expects()` is accepted here. Mago checks it against
-        // the parameter type. `method()` must name a method of the mocked type.
+        // Any argument to `expects()` is accepted here. `method()` must name a
+        // method of the mocked type.
         $method = null;
         if (strtolower($invocation->name) !== self::EXPECTS) {
             $matches = [];

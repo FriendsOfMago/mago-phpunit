@@ -107,6 +107,24 @@ final class MockUnionsTest extends TestCase
     }
 
     /**
+     * A wrong argument to `expects()` on a union is reported once, by Mago, against `MockObject::expects()`.
+     */
+    public function testUnionWrongInvocationRule(): void
+    {
+        // @mago-expect analysis:invalid-argument(1)
+        $this->thing->expects('onlyOnThing');
+    }
+
+    /**
+     * A wrong argument to `expects()` on a plain type isn't reported apart from the call.
+     */
+    public function testPlainWrongInvocationRule(): void
+    {
+        // @mago-expect analysis:phpunit/mock-call-on-plain-type(1)
+        $this->plain->expects('onlyOnThing');
+    }
+
+    /**
      * An object that isn't a mock is reported the same way, since its type
      * looks the same.
      */
