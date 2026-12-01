@@ -20,6 +20,11 @@ final class ProphecyReturnTest extends TestCase
     use ProphecyTrait;
 
     /**
+     * A method prophecy kept for later.
+     */
+    private mixed $stored = null;
+
+    /**
      * A prophecy documented without the prophesized class.
      *
      * @var \Prophecy\Prophecy\ObjectProphecy
@@ -82,6 +87,35 @@ final class ProphecyReturnTest extends TestCase
         $mailbox = $this->prophesize(Mailbox::class);
         // @mago-expect analysis:phpunit/prophecy-invalid-return
         $mailbox->sendAll('subject')->shouldBeCalledOnce()->willReturn('none');
+    }
+
+    /**
+     * A method prophecy kept in a variable is checked the same way.
+     */
+    public function testVariable(bool $flag): void
+    {
+        $mailbox = $this->prophesize(Mailbox::class);
+        $sendAll = $mailbox->sendAll('subject');
+        // @mago-expect analysis:phpunit/prophecy-invalid-return
+        $sendAll->willReturn('none');
+        // @mago-expect analysis:phpunit/prophecy-invalid-return
+        $sendAll->shouldBeCalledOnce()->willReturnArgument(0);
+        $find = $mailbox->find(1);
+        $find->willReturn(null);
+        // @mago-expect analysis:phpunit/prophecy-invalid-return
+        $find->willReturn('none');
+
+        // Either method may be set up, so neither is checked.
+        $either = $flag ? $sendAll : $find;
+        $either->willReturn('none');
+
+        // A property or an array element may be set to another method's prophecy by a call or a
+        // reference, so it isn't checked.
+        $this->stored = $mailbox->sendAll('subject');
+        $this->stored->willReturn('none');
+        $this->stored->shouldBeCalled()->willReturn('none');
+        $setUps = ['send' => $mailbox->sendAll('subject')];
+        $setUps['send']->willReturn('none');
     }
 
     /**

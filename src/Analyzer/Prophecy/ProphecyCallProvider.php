@@ -38,7 +38,8 @@ final class ProphecyCallProvider implements
 
     /**
      * Returns `MethodProphecy` for a call on `ObjectProphecy<Foo>` to a method
-     * of `Foo`.
+     * of `Foo`, with the class and the method name as type parameters (see
+     * MethodProphecyType).
      *
      * `$prophecy->getFoo()` goes through `__call()`, which returns a
      * `MethodProphecy`. `ObjectProphecy` doesn't have a `@method` tag for it,
@@ -59,7 +60,7 @@ final class ProphecyCallProvider implements
             return null;
         }
 
-        return Type::namedObject(ProphesizedMethod::METHOD_PROPHECY);
+        return MethodProphecyType::of($invocation->receiverType, $classes, $invocation->name);
     }
 
     /**

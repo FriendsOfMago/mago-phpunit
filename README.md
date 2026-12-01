@@ -647,8 +647,12 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
 - On PHPUnit 10, `assertEmpty()` has a `@psalm-assert empty $actual` tag, and Mago applies it. An
   object checked by `assertEmpty()` is then narrowed to `never`. PHPUnit 11 and later don't have
   the tag.
-- `willReturn()` isn't checked when the `MethodProphecy` is kept in a variable first, as in
-  `$send = $mailer->send('a@example.com'); $send->willReturn(true);`.
+- A value set up with `willReturn()`, `willReturnArgument()` or `willYield()` is checked when the
+  `MethodProphecy` comes from the call chain or a local variable. It isn't checked when the
+  `MethodProphecy` is read from a property or an array element, returned by a helper, passed as a
+  parameter or typed by a `@var` tag. It also isn't checked when a variable is set to the
+  `MethodProphecy` of one method or another, as in
+  `$setUp = $flag ? $mailer->send('a@example.com') : $mailer->find(1);`.
 - The method name, the return values and the call order aren't checked when the result of
   `expects()` is kept in a variable or returned by a helper first, as in
   `$send = $mailer->expects($this->once()); $send->method('send');`. The double's type is only
