@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace MagoPHPUnit\Analyzer\Mock;
 
+use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\FileAnalysisRequirement;
+use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
 use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
 use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
@@ -158,11 +160,17 @@ final class MockMethodHook implements MethodCallAnalysisHook
         // Protected methods can be selected with `getMockBuilder()`, `createPartialMock()`,
         // `onlyMethods()`, `getMockForTrait()` or `getMockForAbstractClass()`.
         $declared = null;
-        foreach ($codebase->getMultipleDeclaringMethods($identifiers) as $metadata) {
-            // PHPUnit doesn't double a method from an `@method` tag. The
-            // declaring method may come from a parent, an interface or a trait.
-            if ($metadata === null || $metadata->flags->contains(MetadataFlags::MAGIC_METHOD)) {
+        foreach ($codebase->getMultipleDeclaringMethods($identifiers) as $index => $metadata) {
+            if ($metadata === null) {
                 continue;
+            }
+
+            // A subclass `@method` tag can narrow a real inherited method without hiding it from PHPUnit.
+            if ($metadata->flags->contains(MetadataFlags::MAGIC_METHOD)) {
+                $metadata = self::inheritedRealMethod($codebase, $classes[$index], $method);
+                if ($metadata === null) {
+                    continue;
+                }
             }
 
             $declared = match (true) {
@@ -200,6 +208,53 @@ final class MockMethodHook implements MethodCallAnalysisHook
         return $declared === null
             ? "The method `{$method}()` doesn't exist on `{$type}`."
             : "The method `{$method}()` of `{$type}` is {$declared}, so PHPUnit can't replace it in a double.";
+    }
+
+    /**
+     * The nearest real declared method behind an `@method` tag on the class's
+     * traits, parent chain, or parent interfaces, or null.
+     */
+    private static function inheritedRealMethod(
+        Codebase $codebase,
+        string $class,
+        string $method,
+    ): ?FunctionLikeMetadata {
+        $metadata = $codebase->getClassLike($class);
+        if ($metadata === null) {
+            return null;
+        }
+
+        // Walk traits and parents nearest-first so a `final` or non-public override isn't bypassed.
+        $current = $metadata;
+        while ($current !== null) {
+            foreach ($current->usedTraits as $trait) {
+                $found = $codebase->getDeclaringMethod($trait, $method);
+                if ($found !== null && !$found->flags->contains(MetadataFlags::MAGIC_METHOD)) {
+                    return $found;
+                }
+            }
+
+            $parentName = $current->directParentClass;
+            if ($parentName === null) {
+                break;
+            }
+
+            $found = $codebase->getDeclaringMethod($parentName, $method);
+            if ($found !== null && !$found->flags->contains(MetadataFlags::MAGIC_METHOD)) {
+                return $found;
+            }
+
+            $current = $codebase->getClassLike($parentName);
+        }
+
+        foreach ($metadata->parentInterfaces as $interface) {
+            $found = $codebase->getDeclaringMethod($interface, $method);
+            if ($found !== null && !$found->flags->contains(MetadataFlags::MAGIC_METHOD)) {
+                return $found;
+            }
+        }
+
+        return null;
     }
 
     /**
