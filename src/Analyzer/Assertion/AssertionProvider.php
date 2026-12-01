@@ -310,8 +310,9 @@ final class AssertionProvider implements MethodAssertionProvider
             return null;
         }
 
-        // `HasExactCount(0)` doesn't narrow a list to empty in Mago; `EmptyCountable`
-        // narrows arrays to empty while keeping `Countable` objects intact.
+        // Mago marks a list as non-empty for any `HasExactCount`. For `count($x) === 0`
+        // Mago uses `EmptyCountable`, which narrows an array to empty and keeps a
+        // `Countable` object.
         if ($expected === 0 && $kind === IntegerAssertionKind::HasExactCount) {
             return new SimpleAssertion(SimpleAssertionKind::EmptyCountable);
         }
