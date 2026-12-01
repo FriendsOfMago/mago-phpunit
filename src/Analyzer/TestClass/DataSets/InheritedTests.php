@@ -257,7 +257,7 @@ final class InheritedTests
             // In an abstract class, the provider is skipped when every subclass runs the test with another one.
             if (
                 $test->class->flags->contains(MetadataFlags::ABSTRACT)
-                && DataProviderDataCheck::isUnused($test, $method, $provider)
+                && DataProviderDataCheck::isUnused($test, $method, $provider, $name)
             ) {
                 continue;
             }

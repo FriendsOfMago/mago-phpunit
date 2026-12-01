@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MagoPHPUnit\Analyzer\TestClass\DataSets;
 
+use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
 use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
 use Mago\Sdk\Analyzer\Metadata\MethodMetadataProjection;
 use Mago\Sdk\Analyzer\Type;
@@ -19,6 +20,7 @@ use WeakMap;
 use function array_intersect;
 use function array_key_exists;
 use function array_map;
+use function array_slice;
 use function count;
 use function stripos;
 use function strtolower;
@@ -42,11 +44,9 @@ final class DataProviderDataCheck
     private static ?WeakMap $reported = null;
 
     /**
-     * The names declared by the subclasses of each abstract test class, and whether each test and provider pair is unused.
-     *
-     * @var WeakMap<TestClass, array{array<string, true>|null, array<string, bool>}>|null
+     * The number of subclasses looked up in the first request.
      */
-    private static ?WeakMap $overrides = null;
+    private const FIRST_SUBCLASSES = 8;
 
     private function __construct() {}
 
@@ -158,14 +158,19 @@ final class DataProviderDataCheck
                     continue;
                 }
 
-                // PHPUnit doesn't run an abstract class. A provider named without a class is looked
-                // up in each concrete subclass, so a subclass that overrides it gives other data.
-                if ($provider !== null && $unqualified && $abstract && self::isUnused($test, $method, $provider)) {
+                $body = $closure ?? self::declaration($test, $provider);
+                if ($body === null) {
                     continue;
                 }
 
-                $body = $closure ?? self::declaration($test, $provider);
-                if ($body === null) {
+                // PHPUnit doesn't run an abstract class. A provider named without a class is looked
+                // up in each concrete subclass, so a subclass that overrides it gives other data.
+                if (
+                    $provider !== null
+                    && $unqualified
+                    && $abstract
+                    && self::isUnused($test, $method, $provider, $name)
+                ) {
                     continue;
                 }
 
@@ -204,101 +209,82 @@ final class DataProviderDataCheck
     }
 
     /**
-     * Whether no subclass of the abstract test class runs the test with the provider, cached for the class.
+     * Whether the abstract test class has subclasses, and each one overrides the test or the provider.
+     *
+     * PHPUnit runs the test in each concrete subclass that doesn't override
+     * the test, and looks the provider up there by the name in the
+     * attribute or tag. While a subclass uses the provider, its data sets
+     * are checked. An abstract subclass counts as a user too, so the
+     * provider is checked unless every subclass overrides the test or the
+     * provider. An override declared by the subclass or one of its traits
+     * counts. A class without a known subclass is checked too.
+     *
+     * A private provider isn't inherited, so it isn't found in a subclass.
+     * PHPUnit 10 still finds it from the subclass by reflection and calls
+     * it, so a subclass without its own method counts as a user. When a
+     * class between them declares a private provider of the same name,
+     * PHPUnit 10 calls that one instead, which isn't followed here.
+     *
+     * The test and the provider of the first few subclasses are looked up
+     * in one request. The rest are only looked up when none of those uses
+     * the provider, since each lookup returns the whole method.
+     *
+     * @param string $name The provider name in the attribute or tag.
      */
     public static function isUnused(
         TestClass $test,
         MethodMetadataProjection $method,
         MethodMetadataProjection $provider,
+        string $name,
     ): bool {
-        $map = self::$overrides ?? new WeakMap();
-        self::$overrides = $map;
-        /** @var array{array<string, true>|null, array<string, bool>} $entry */
-        $entry = $map[$test] ?? [null, []];
-        $pair = strtolower(($method->name ?? '') . '::' . ($provider->name ?? ''));
-        if (!array_key_exists($pair, $entry[1])) {
-            $entry[0] ??= self::declaredBySubclasses($test);
-            $entry[1][$pair] = self::isOverridden($test, $method, $provider, $entry[0]);
-            $map[$test] = $entry;
-        }
+        $subclasses = $test->codebase->getClassDescendants($test->class->name);
+        $first = array_slice($subclasses, offset: 0, length: self::FIRST_SUBCLASSES);
+        $rest = array_slice($subclasses, offset: self::FIRST_SUBCLASSES);
 
-        return $entry[1][$pair];
+        return (
+            $subclasses !== []
+            && !self::usedBy($test, $method, $provider, $name, $first)
+            && !self::usedBy($test, $method, $provider, $name, $rest)
+        );
     }
 
     /**
-     * The lowercased names of the methods declared by the subclasses of the test class.
+     * Whether one of the subclasses runs the test with the provider.
      *
-     * @return array<string, true>
+     * @param list<string> $subclasses
      */
-    private static function declaredBySubclasses(TestClass $test): array
-    {
-        $names = [];
-        foreach ($test->codebase->findMethods(
-            descendantsOf: $test->class->name,
-            fields: 0,
-            declaredOnly: true,
-        ) as $found) {
-            if (strtolower($found->method->class) === strtolower($test->class->name)) {
-                continue;
-            }
-
-            $names[strtolower($found->method->member)] = true;
-        }
-
-        return $names;
-    }
-
-    /**
-     * Whether no subclass of the abstract test class runs the test with the provider.
-     *
-     * PHPUnit runs the test in each concrete subclass that doesn't override
-     * the test, and looks the provider up there. While a subclass uses the
-     * provider, its data sets are checked. An abstract subclass counts too,
-     * so the provider is checked unless every subclass overrides the test or
-     * the provider. A class without a known subclass is checked too. The
-     * subclasses are found with searches that read no fields. They're only
-     * run when a subclass declares a method with the test's or the
-     * provider's name, so an override that comes from a trait of a subclass
-     * isn't seen.
-     *
-     * @param array<string, true> $declared The lowercased names of the methods declared by the subclasses.
-     */
-    private static function isOverridden(
+    private static function usedBy(
         TestClass $test,
         MethodMetadataProjection $method,
         MethodMetadataProjection $provider,
-        array $declared,
+        string $name,
+        array $subclasses,
     ): bool {
-        if (
-            !array_key_exists(strtolower($method->name ?? ''), $declared)
-            && !array_key_exists(strtolower($provider->name ?? ''), $declared)
-        ) {
+        if ($subclasses === []) {
             return false;
         }
 
-        $codebase = $test->codebase;
-        $own = strtolower($test->class->name);
-        $runs = [];
-        foreach ($codebase->findMethods(descendantsOf: $own, name: $method->name ?? '', fields: 0) as $found) {
-            $runs[strtolower($found->method->class)] = strtolower($found->identifier->class ?? '');
+        $lookups = [];
+        foreach ($subclasses as $subclass) {
+            $lookups[] = new MemberIdentifier($subclass, $method->name ?? '');
+            $lookups[] = new MemberIdentifier($subclass, $name);
         }
 
+        $found = $test->codebase->getMultipleDeclaringMethods($lookups);
         $tested = strtolower($method->identifier->class ?? '');
-        $declaring = strtolower($provider->identifier->class ?? '');
-        $subclasses = 0;
-        foreach ($codebase->findMethods(descendantsOf: $own, name: $provider->name ?? '', fields: 0) as $found) {
-            $class = strtolower($found->method->class);
-            if ($class === $own) {
-                continue;
-            }
-
-            ++$subclasses;
-            if (strtolower($found->identifier->class ?? '') === $declaring && ($runs[$class] ?? '') === $tested) {
-                return false;
+        foreach ($subclasses as $index => $subclass) {
+            $runs = $found[2 * $index] ?? null;
+            $uses = $found[(2 * $index) + 1] ?? null;
+            if (
+                strtolower($runs?->identifier->class ?? '') === $tested
+                // Two methods of one trait used under the same name have the same class, so the whole identifier is compared.
+                && ($uses === null || $uses->identifier->equals($provider->identifier))
+            ) {
+                return true;
             }
         }
 
-        return $subclasses !== 0;
+        return false;
     }
 
     /**

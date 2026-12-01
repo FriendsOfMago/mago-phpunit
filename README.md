@@ -678,9 +678,7 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
   without such an attribute isn't checked, and neither is a test from a trait with only a tag. A
   test from a trait that the class renames with `as`, such as one excluded by `insteadof` and run
   under an alias, isn't checked under its new name. A test of an abstract class isn't checked
-  against a provider that every subclass overrides, through the test or the provider. An override
-  that a subclass gets from a trait is only seen when a subclass declares a method with the test's
-  or the provider's name.
+  against a provider that every subclass overrides, through the test or the provider.
 - An inherited test is matched against a provider of a subclass only when the provider is a public
   static method declared in the body of a class and named by a `#[DataProvider]` attribute of the
   test. A provider from a trait isn't checked, and neither is one whose name is used anywhere else

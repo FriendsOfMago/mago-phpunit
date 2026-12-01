@@ -138,8 +138,8 @@ final class DataProviderCheck
         Span|SourceLocation $where,
     ): void {
         // PHPUnit doesn't run an abstract class. A provider named without a class is
-        // looked up in the concrete subclass. It can be declared there. Its visibility
-        // can also be widened to public there.
+        // looked up in the concrete subclass. It can be declared there, or widened to
+        // public there unless it's private. A private one isn't reported here.
         $late = $class === null && $test->class->flags->contains(MetadataFlags::ABSTRACT);
         // PHPUnit looks up a provider named without a class in the class used to run the test.
         $class ??= $test->class->name;

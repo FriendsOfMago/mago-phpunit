@@ -32,7 +32,10 @@ final class CallableProviders
      * static, or takes arguments. PHPUnit 10 only deprecates these, and runs
      * the test. A provider named without a class in an abstract class is
      * looked up in the subclass, where it can be made public, so its
-     * visibility doesn't matter.
+     * visibility doesn't matter unless it's private. A private provider
+     * can't be made public in the subclass, so PHPUnit 11 and later stop a
+     * test of a subclass that doesn't declare its own. This provider isn't
+     * reported by the extension.
      * A first-class callable in `#[DataProviderClosure]` is created in the
      * test class. It can name a private method of the test class or a
      * protected method of a parent or a subclass, but the method must be
@@ -57,7 +60,12 @@ final class CallableProviders
 
         return (
             !PHPUnitFeatures::rejectsInvalidProviders($test->codebase)
-            || ($late || $provider->visibility === null || $provider->visibility === Visibility::Public)
+            || (
+                $late
+                && $provider->visibility !== Visibility::Private
+                || $provider->visibility === null
+                || $provider->visibility === Visibility::Public
+            )
             && $provider->static !== false
             && ($provider->parameters ?? []) === []
         );

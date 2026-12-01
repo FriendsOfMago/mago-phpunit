@@ -260,6 +260,41 @@ final class InheritedOtherFileRowsTest extends InheritedTestProvidersBase
     }
 }
 
+trait InheritedTraitOverrideRows
+{
+    public static function traitOverriddenRows(): array
+    {
+        return [[20]];
+    }
+}
+
+/**
+ * Both subclasses get the provider from a trait, so this one isn't used and isn't checked.
+ */
+abstract class InheritedTraitOverrideBase extends TestCase
+{
+    #[DataProvider('traitOverriddenRows')]
+    public function testTraitOverridden(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    public static function traitOverriddenRows(): array
+    {
+        return [['twenty-one']];
+    }
+}
+
+final class InheritedTraitOverrideFirstTest extends InheritedTraitOverrideBase
+{
+    use InheritedTraitOverrideRows;
+}
+
+final class InheritedTraitOverrideSecondTest extends InheritedTraitOverrideBase
+{
+    use InheritedTraitOverrideRows;
+}
+
 abstract class InheritedArgumentRowsBase extends TestCase
 {
     #[DataProvider('argumentRows')]
@@ -367,3 +402,206 @@ final class InheritedUnusedArgumentsTest extends InheritedUnusedArgumentsMiddle
         $this->assertGreaterThan(0, $number);
     }
 }
+
+/**
+ * Only the last of its nine subclasses uses this provider. The first eight are looked up in one request.
+ */
+abstract class InheritedNineBase extends TestCase
+{
+    #[DataProvider('nineRows')]
+    public function testNine(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    public static function nineRows(): array
+    {
+        // @mago-expect analysis:phpunit/data-provider-mismatch
+        return [['nine']];
+    }
+}
+
+final class InheritedNineATest extends InheritedNineBase
+{
+    public static function nineRows(): array
+    {
+        return [[9]];
+    }
+}
+
+final class InheritedNineBTest extends InheritedNineBase
+{
+    public static function nineRows(): array
+    {
+        return [[9]];
+    }
+}
+
+final class InheritedNineCTest extends InheritedNineBase
+{
+    public static function nineRows(): array
+    {
+        return [[9]];
+    }
+}
+
+final class InheritedNineDTest extends InheritedNineBase
+{
+    public static function nineRows(): array
+    {
+        return [[9]];
+    }
+}
+
+final class InheritedNineETest extends InheritedNineBase
+{
+    public static function nineRows(): array
+    {
+        return [[9]];
+    }
+}
+
+final class InheritedNineFTest extends InheritedNineBase
+{
+    public static function nineRows(): array
+    {
+        return [[9]];
+    }
+}
+
+final class InheritedNineGTest extends InheritedNineBase
+{
+    public static function nineRows(): array
+    {
+        return [[9]];
+    }
+}
+
+final class InheritedNineHTest extends InheritedNineBase
+{
+    public static function nineRows(): array
+    {
+        return [[9]];
+    }
+}
+
+final class InheritedNineZTest extends InheritedNineBase {}
+
+trait InheritedTwoAliasRows
+{
+    public static function wrongRows(): array
+    {
+        return [['twenty-five']];
+    }
+
+    public static function goodRows(): array
+    {
+        return [[25]];
+    }
+}
+
+/**
+ * The subclass uses another method of the same trait under the provider's name, so this one isn't used.
+ */
+abstract class InheritedTwoAliasBase extends TestCase
+{
+    use InheritedTwoAliasRows {
+        wrongRows as twoAliasRows;
+    }
+
+    #[DataProvider('twoAliasRows')]
+    public function testTwoAlias(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+}
+
+final class InheritedTwoAliasTest extends InheritedTwoAliasBase
+{
+    use InheritedTwoAliasRows {
+        goodRows as twoAliasRows;
+    }
+}
+
+trait InheritedAliasedRows
+{
+    public static function otherAliasedRows(): array
+    {
+        return [['twenty-two']];
+    }
+}
+
+/**
+ * The provider comes from a trait under an alias. The subclass declares its own, so this one isn't used.
+ */
+abstract class InheritedAliasedBase extends TestCase
+{
+    use InheritedAliasedRows {
+        otherAliasedRows as aliasedRows;
+    }
+
+    #[DataProvider('aliasedRows')]
+    public function testAliased(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+}
+
+final class InheritedAliasedTest extends InheritedAliasedBase
+{
+    public static function aliasedRows(): array
+    {
+        return [[22]];
+    }
+}
+
+// Corpus: PHPUnit 10 only.
+
+/**
+ * A private provider isn't inherited, but PHPUnit 10 still finds it from the subclass and uses it.
+ */
+abstract class InheritedPrivateRowsBase extends TestCase
+{
+    #[DataProvider('privateRows')]
+    public function testPrivate(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    // Mago doesn't treat a private method named only in an attribute as used.
+    // @mago-expect analysis:unused-method
+    private static function privateRows(): array
+    {
+        // @mago-expect analysis:phpunit/data-provider-mismatch
+        return [['twenty-three']];
+    }
+}
+
+// Corpus: PHPUnit 10 only.
+
+final class InheritedPrivateRowsTest extends InheritedPrivateRowsBase {}
+
+// Corpus: PHPUnit 11 and later.
+
+/**
+ * PHPUnit 11 and later stop a test whose provider is private, so its data isn't read.
+ */
+abstract class InheritedPrivateRowsLaterBase extends TestCase
+{
+    #[DataProvider('privateLaterRows')]
+    public function testPrivateLater(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    // Mago doesn't treat a private method named only in an attribute as used.
+    // @mago-expect analysis:unused-method
+    private static function privateLaterRows(): array
+    {
+        return [['twenty-four']];
+    }
+}
+
+// Corpus: PHPUnit 11 and later.
+
+final class InheritedPrivateRowsLaterTest extends InheritedPrivateRowsLaterBase {}
