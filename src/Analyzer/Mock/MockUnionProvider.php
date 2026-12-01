@@ -129,11 +129,13 @@ final class MockUnionProvider implements
      *
      * Mago calls this provider only when the type doesn't declare the method.
      * Only that one type is passed, not the whole union, so the call is
-     * checked by its shape. `expects()` needs one argument. `method()` needs the
-     * name of a method of the type. PHPUnit's own types are skipped, so
-     * `expects()` on the `Stub` of an `X|Stub` union or on a `MockBuilder`
-     * stays reported. Any other call stays a missing method. On a value typed
-     * `X` alone, these calls are reported by PlainMockCallHook.
+     * checked by its shape. `expects()` needs one argument that isn't a quoted
+     * method name, so Mockery's `expects('foo')` stays out of PHPUnit's mock
+     * handling. `method()` needs the name of a method of the type. PHPUnit's
+     * own types are skipped, so `expects()` on the `Stub` of an `X|Stub` union
+     * or on a `MockBuilder` stays reported. Any other call stays a missing
+     * method. On a value typed `X` alone, these calls are reported by
+     * PlainMockCallHook.
      */
     private static function isMockCall(Invocation $invocation, Codebase $codebase): bool
     {
@@ -142,12 +144,16 @@ final class MockUnionProvider implements
             return false;
         }
 
-        // Any argument to `expects()` is accepted here. `method()` must name a
-        // method of the mocked type.
+        $expression = trim($argument->expression);
+        $isExpects = strtolower($invocation->name) === self::EXPECTS;
+        if ($isExpects && preg_match(self::METHOD_NAME, $expression) === 1) {
+            return false;
+        }
+
         $method = null;
-        if (strtolower($invocation->name) !== self::EXPECTS) {
+        if (!$isExpects) {
             $matches = [];
-            if (preg_match(self::METHOD_NAME, trim($argument->expression), $matches) !== 1) {
+            if (preg_match(self::METHOD_NAME, $expression, $matches) !== 1) {
                 return false;
             }
 
