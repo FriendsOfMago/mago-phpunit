@@ -303,6 +303,10 @@ converted, so `1` doesn't fit a `float` and `'5'` doesn't fit an `int`. A `void`
 method doesn't take any value, not even `null`. The extension reports the same values as errors.
 A value that fits only in part, such as an `?int` for an `int`, is a warning.
 
+The builder can be kept in a variable first, as in
+`$send = $mailer->expects($this->once()); $send->method('send')->willReturn(true);`. The method
+name is checked there too.
+
 A method without a native return type takes any value, and so does a `mixed` or `callable` one.
 An object is reported when its class can't be the returned one. That's the case for a double of
 another class created right there, such as `$this->createStub(Foo::class)`, or held in a local
@@ -401,9 +405,11 @@ arguments, such as a callback for a subclass, isn't reported. The issue is an er
 parameter type rules the token out, and a warning when only the docblock type does.
 
 `willReturn()` values are checked against the return type, also after calls such as
-`->shouldBeCalled()`. The value is an error when it fails with a `TypeError`. It's a warning when
-it only breaks a docblock type, when PHP converts it to the native type (the double isn't in
-strict mode, so `'5'` becomes an `int`), when it fits in part, such as `?int` for an `int`, or
+`->shouldBeCalled()` and when the `MethodProphecy` is kept in a local variable first, as in
+`$send = $mailer->send('a@example.com'); $send->willReturn(true);`. The value is an error when it
+fails with a `TypeError`. It's a warning when it only breaks a docblock type, when PHP converts it
+to the native type (the double isn't in strict mode, so `'5'` becomes an `int`), when it fits in
+part, such as `?int` for an `int`, or
 when it's wider, such as `object` for a `Foo`. The parameter returned by `willReturnArgument()`
 is checked the same way, as a warning when the parameter type only overlaps the return type, and
 an index past the method's parameters returns null unless the call passes an extra argument. A
@@ -424,6 +430,9 @@ fails:
 - Setting up a static method. The double's static method fails when it's called.
 - `willYield()` on a method whose native return type can't hold a `Generator`.
 - `Argument::type()` with a name that isn't a class or a type with an `is_*()` function.
+
+A parameter or return type whose docblock type depends on a template, a type alias, a class
+constant, a conditional type or a type such as `key-of<>` is checked against its native type.
 
 A prophecy documented without its class, such as `@var ObjectProphecy`, isn't checked.
 
@@ -477,8 +486,8 @@ tag, or by a first-class callable in `#[DataProviderClosure]`, such as `Rows::ca
 - A test that depends on other tests, through an attribute or a `@depends` tag, gets their results
   after the data. From PHPUnit 11 on, a test that returns `void` or `never` doesn't pass a result.
   PHPUnit 11 stops at the first such dependency, and PHPUnit 12 skips each one.
-- A data set built at runtime, such as one from a loop, is checked as far as its type is known. A
-  value that may fit, such as a `mixed` one, isn't reported.
+- A data set built at runtime, such as one yielded in a loop, is checked as far as its type is
+  known. A value that may fit, such as a `mixed` one, isn't reported.
 - A value that only breaks the parameter's docblock type, such as `26` for `@param string $min`, is
   a warning. PHP doesn't check docblock types, so the test still runs. As in Mago, `null` fits a
   docblock type when the native type is nullable or the default is `null`. A docblock type isn't
@@ -492,7 +501,9 @@ tag, or by a first-class callable in `#[DataProviderClosure]`, such as `Rows::ca
 PHPUnit looks up a provider named by `#[DataProvider]` in the class the test is run in. So a test
 inherited from a parent class or a trait is also matched against a provider of that name declared
 in the class, such as a `providerSource()` method declared in each subclass of an abstract test
-class.
+class. Such a provider is reported when it takes arguments, and when it's empty in a class that
+isn't abstract and declares all of the test's providers. A provider of an abstract class isn't
+checked when each subclass overrides the test or the provider, since PHPUnit doesn't call it then.
 
 For a provider declared in another file than the test, the issue is reported on the data set in
 the provider's file, once all files are analyzed. A problem of such a data set is reported once,
@@ -644,76 +655,73 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
 
 ## Known limitations
 
-- On PHPUnit 10, `assertEmpty()` has a `@psalm-assert empty $actual` tag, and Mago applies it. An
-  object checked by `assertEmpty()` is then narrowed to `never`. PHPUnit 11 and later don't have
-  the tag.
-- A value set up with `willReturn()`, `willReturnArgument()` or `willYield()` is checked when the
-  `MethodProphecy` comes from the call chain or a local variable. It isn't checked when the
-  `MethodProphecy` is read from a property or an array element, returned by a helper, passed as a
-  parameter or typed by a `@var` tag. It also isn't checked when a variable is set to the
-  `MethodProphecy` of one method or another, as in
-  `$setUp = $flag ? $mailer->send('a@example.com') : $mailer->find(1);`.
-- The method name and the return values are checked for the result of `expects()` or `method()`
-  kept in a variable, or kept in a property or an array element and read in the same method. They
-  aren't checked when the result is returned by a helper, passed as a parameter, or read from a
-  property in another method or after a call to another method of the test, since the double isn't
-  part of the declared type there. For a legacy `Foo|MockObject` double, the method name isn't
-  checked after `expects()`, and the return values are only checked in a chain that starts at the
-  double.
-- The call order is only checked in a chain that starts at `expects()` on the double, as in
-  `$double->expects($this->once())->with('a@example.com')->method('send');`. It isn't checked for a
-  builder kept in a variable or a property, or returned by a helper. PHPUnit's builder is one
-  object, so its method name can be set through another reference to it, such as a helper or a
-  closure that calls `method()` on it.
-- An `Argument::cetera()` token kept in a variable isn't recognized, so the arguments of a call
-  that passes the variable are checked as if it were one argument. Mago doesn't give an extension
-  the argument types at that point.
-- The calls on a value typed as a prophecy of one class or another, such as
-  `ObjectProphecy<A>|ObjectProphecy<B>`, aren't checked when the classes have different methods of
-  that name.
-- A parameter or return type that depends on a template, such as `T` in a generic class, is only
-  checked against the native type in Prophecy calls. The extension doesn't get the template
-  arguments of the class, such as `User` in `@extends Repository<User>`. `willReturnArgument()` for
-  a parameter with the same docblock type as the return value, as in `@param T` with `@return T`,
-  is only reported when the native types can never match. The same goes for a type alias, a
-  conditional type or a class constant type used for both.
-- A property counts as set by a `@before` or `@preCondition` method when the method, or a method
-  of the class in the same file called by it, assigns it, as in `$this->name = ...`,
-  `$this->name[] = ...` or `[$this->name, $other] = ...`, outside a closure. An assignment on only
-  one branch counts too. A property set by a tagged method of a trait is still reported, and so is a
-  readonly property set through a called method.
-- A property set by one of the [lifecycle methods](#lifecycle-methods) from a trait is reported as
-  `uninitialized-property`, or as `missing-constructor` when the trait declares the property. A
-  trait declared above the test class in the same file works. The same report shows up when a
-  parent class's lifecycle method sets the property through a method of the test class. Only the
-  methods in the analyzed file are checked for property writes.
-- A readonly property written by two of the lifecycle methods, such as `setUp()` and a `#[Before]`
-  method, isn't reported. PHPUnit runs both on the same object, so the second write throws. The
-  order of the lifecycle methods isn't checked either, so a `setUp()` reading a property set only
-  in `assertPreConditions()` isn't reported.
-- A provider in a file that isn't analyzed, such as one under `includes`, isn't checked. A
-  provider in another file than the test is checked after the analysis for a test class with a
-  provider attribute that names such a provider or a closure, or with a test from a trait that has
-  a provider attribute. A provider in another file named only by `@dataProvider` tags in a class
-  without such an attribute isn't checked, and neither is a test from a trait with only a tag. A
-  test from a trait that the class renames with `as`, such as one excluded by `insteadof` and run
-  under an alias, isn't checked under its new name. A test of an abstract class isn't checked
-  against a provider that every subclass overrides, through the test or the provider.
-- An inherited test is matched against a provider of a subclass only when the provider is a public
-  static method declared in the body of a class and named by a `#[DataProvider]` attribute of the
-  test. A provider from a trait isn't checked, and neither is one whose name is used anywhere else
-  in its class, apart from a `parent::name()` call or a `$name` variable. A matched provider of a
-  test from a parent class is reported when it takes arguments, and when it's empty in a class
-  that isn't abstract and declares all of the test's providers. The test's dependency results
-  aren't checked. A test from a trait is also checked like the class's own tests once all files
-  are analyzed. For a test from another file with a `#[Depends]` attribute or a similar one,
-  missing values and data sets with string keys aren't reported either. A provider of an abstract
-  class is skipped in the same way as for a test of the class itself.
-- A protected method isn't reported by `mock-undefined-method` when the file calls
+These cases aren't checked, are checked only in part, or are reported though the code works.
+
+PHPUnit:
+
+- On PHPUnit 10, an object checked by `assertEmpty()` is narrowed to `never`. Mago applies the
+  `@psalm-assert empty` tag of PHPUnit 10, and an extension can't replace it.
+
+Mocks:
+
+- A builder returned by a helper, passed as a parameter, or read from a property in another method
+  or after a call to another method of the test doesn't have the double in its type. Its method
+  name and return values aren't checked.
+- The call order is only checked in a chain that starts at `expects()` on the double. The method
+  name of a builder kept in a variable can be set through another reference, such as a helper.
+- For a legacy `Foo|MockObject` double, the method name isn't checked after `expects()`, and the
+  return values aren't checked when its builder is kept in a variable.
+- A protected method isn't reported by `mock-undefined-method` in a file that calls
   `getMockBuilder()`, `createPartialMock()`, `onlyMethods()`, `getMockForTrait()` or
   `getMockForAbstractClass()`, since the double may be built with one of them in a helper. On
-  PHPUnit 10 and 11, a missing method isn't reported when the file calls `addMethods()`,
+  PHPUnit 10 and 11, a missing method isn't reported in a file that calls `addMethods()`,
   `getMockForTrait()` or `getMockForAbstractClass()`, for the same reason.
+
+Prophecy:
+
+- A `MethodProphecy` read from a property or an array element, returned by a helper, passed as a
+  parameter or typed by a `@var` tag isn't checked. Neither is a variable set to the
+  `MethodProphecy` of one method or another, as in `$flag ? $mailer->send('a') : $mailer->find(1)`.
+- An `Argument::cetera()` token kept in a variable isn't recognized, so the call gets Mago's
+  `too-few-arguments` or `too-many-arguments`. Mago doesn't give an extension the argument types at
+  that point.
+- The calls on `ObjectProphecy<A>|ObjectProphecy<B>` aren't checked when the two classes have
+  different methods of that name.
+- A docblock type that depends on a template, a type alias, a class constant or a conditional
+  type is only checked against its native type. The extension doesn't get the
+  template arguments of a class, such as `User` in `@extends Repository<User>`.
+
+Lifecycle methods:
+
+- A property set by a lifecycle method from a trait is reported as `uninitialized-property`, or as
+  `missing-constructor` when the trait declares it, unless the trait is declared above the class in
+  the same file. So is a property set by a parent's lifecycle method through a method of the test
+  class.
+- A readonly property written by two lifecycle methods, such as `setUp()` and a `#[Before]`
+  method, isn't reported, though the second write throws. The order of the lifecycle methods isn't
+  checked either.
+- On PHPUnit 10 and 11, a property assigned on only one branch of a `@before` or `@preCondition`
+  method counts as set, while Mago reports the same code in `setUp()`. A readonly property set by
+  such a method through another method is reported as `possibly-invalid-property-write`.
+
+Data providers:
+
+- A provider in a file that isn't analyzed, such as one under `includes`, isn't checked.
+- An array of data sets appended in a loop without a key, as in `$rows[] = [$value];`, isn't
+  checked. One keyed by a value of the loop, such as an enum case's name, is.
+- An array that spreads the result of a call, as in `[...parent::rows(), ['x']]`, isn't checked,
+  its own rows included. In an abstract class, the rows of the base provider used that way by every
+  subclass aren't checked either.
+- On PHPUnit 10 and 11, a provider in another file named only by a `@dataProvider` tag isn't
+  checked, unless the class also has a test with a provider attribute for another file. A test
+  from a trait with only a tag isn't checked.
+- A test from a trait run under another name with `as` isn't checked under that name, unless the
+  class declares the provider.
+- An inherited test is matched against a subclass's provider only when that provider is a public
+  static method declared in the class body, named by a `#[DataProvider]` attribute, and its name
+  isn't used elsewhere in the class. The test's dependency results aren't checked then.
+- For a test from another file with a `#[Depends]` attribute or a similar one, missing values and
+  data sets with string keys aren't reported.
 
 ## For extension authors
 
