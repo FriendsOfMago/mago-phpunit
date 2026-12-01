@@ -69,5 +69,35 @@ final class IntersectionMocksTest extends TestCase
         $double->now();
     }
 
+    /**
+     * Invalid interface lists fall back to the return type declared by PHPUnit.
+     */
+    public function testInvalidInputsFallback(): void
+    {
+        $single = $this->createMockForIntersectionOfInterfaces([Clock::class]);
+        // @mago-expect analysis:non-existent-method
+        $single->now();
+
+        $duplicate = $this->createMockForIntersectionOfInterfaces([Clock::class, Clock::class]);
+        // @mago-expect analysis:non-existent-method
+        $duplicate->now();
+
+        $duplicateCase = $this->createMockForIntersectionOfInterfaces(['Corpus\Clock', 'corpus\clock']);
+        // @mago-expect analysis:non-existent-method
+        $duplicateCase->now();
+
+        $concrete = $this->createMockForIntersectionOfInterfaces([Clock::class, \stdClass::class]);
+        // @mago-expect analysis:non-existent-method
+        $concrete->now();
+
+        $stubConcrete = $this->createStubForIntersectionOfInterfaces([Clock::class, Thing::class]);
+        // @mago-expect analysis:non-existent-method
+        $stubConcrete->now();
+
+        $empty = $this->createMockForIntersectionOfInterfaces([]);
+        // @mago-expect analysis:non-existent-method
+        $empty->now();
+    }
+
     private function takesClock(Clock $clock): void {}
 }
