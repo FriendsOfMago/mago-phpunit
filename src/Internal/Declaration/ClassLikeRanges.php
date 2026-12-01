@@ -153,7 +153,7 @@ final class ClassLikeRanges
         for ($i = 0; $i < $count; $i++) {
             $token = $tokens[$i];
             if ($token->is(T_NAMESPACE)) {
-                $namespace = self::namespaceAt($tokens, $i);
+                $namespace = self::namespaceAt($tokens, $i) ?? $namespace;
                 continue;
             }
 
@@ -214,15 +214,31 @@ final class ClassLikeRanges
     }
 
     /**
-     * The namespace declared by the `namespace` keyword at the index, with a
-     * trailing backslash. Empty for the global namespace.
+     * The namespace declared at the `namespace` keyword at the index, with a trailing backslash, or null.
+     *
+     * A namespace declaration is the keyword followed by a name or `{`. The
+     * global namespace `namespace {` gives an empty string. Anywhere else
+     * the keyword is used as a name, as in `namespace:`, `case Namespace;`
+     * or `self::NAMESPACE`, and null is returned. The keyword after `::` is
+     * a name even when `{` follows it, since `self::NAMESPACE {` is the
+     * default of a hooked property.
      *
      * @param list<PhpToken> $tokens
      */
-    private static function namespaceAt(array $tokens, int $index): string
+    private static function namespaceAt(array $tokens, int $index): ?string
     {
-        $name = PhpTokens::next($tokens, $index + 1);
+        $next = PhpTokens::next($tokens, $index + 1);
+        if ($next === null) {
+            return null;
+        }
 
-        return $name !== null && $tokens[$name]->is([T_STRING, T_NAME_QUALIFIED]) ? $tokens[$name]->text . '\\' : '';
+        if ($tokens[$next]->is([T_STRING, T_NAME_QUALIFIED])) {
+            return $tokens[$next]->text . '\\';
+        }
+
+        $previous = PhpTokens::previous($tokens, $index - 1);
+        $fetched = $previous !== null && $tokens[$previous]->is(T_DOUBLE_COLON);
+
+        return $tokens[$next]->text === '{' && !$fetched ? '' : null;
     }
 }

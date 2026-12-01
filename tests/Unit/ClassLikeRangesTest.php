@@ -102,6 +102,73 @@ final class ClassLikeRangesTest extends TestCase
     }
 
     /**
+     * Class members that use the `namespace` keyword as a name.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function namespaceNames(): iterable
+    {
+        yield 'named argument' => ["public function a(): mixed { return named(namespace: 'x'); }"];
+        yield 'class constant' => ['public function a(): mixed { return self::NAMESPACE; }'];
+        yield 'static call' => ["public function a(): mixed { return Route::namespace('App'); }"];
+        yield 'hooked property default' => ['public string $ns = self::NAMESPACE { get => $this->ns; }'];
+    }
+
+    /**
+     * A class-like keeps its namespace after the `namespace` keyword is used as a name.
+     */
+    #[DataProvider('namespaceNames')]
+    public function testAClassLikeKeepsItsNamespaceAfterTheKeywordAsAName(string $member): void
+    {
+        $contents = <<<PHP
+            <?php
+
+            namespace A;
+
+            final class First
+            {
+                {$member}
+            }
+
+            final class Second
+            {
+                public function b(): void { /* second */ }
+            }
+            PHP;
+        $ranges = ClassLikeRanges::scan(PhpTokens::of($contents));
+
+        self::assertSame('A\Second', $ranges->at((int) strpos($contents, needle: '/* second */')));
+    }
+
+    /**
+     * Braced namespace declarations, including the global one.
+     */
+    public function testBracedNamespaces(): void
+    {
+        $contents = <<<'PHP'
+            <?php
+
+            namespace B\C {
+                final class First
+                {
+                    public function a(): void { /* first */ }
+                }
+            }
+
+            namespace {
+                final class Second
+                {
+                    public function b(): void { /* second */ }
+                }
+            }
+            PHP;
+        $ranges = ClassLikeRanges::scan(PhpTokens::of($contents));
+
+        self::assertSame('B\C\First', $ranges->at((int) strpos($contents, needle: '/* first */')));
+        self::assertSame('Second', $ranges->at((int) strpos($contents, needle: '/* second */')));
+    }
+
+    /**
      * Code between a callee and its parenthesis, and whether GAP matches all
      * of it.
      *

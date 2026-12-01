@@ -198,9 +198,11 @@ Without the extension, `$mailer` is reported as `uninitialized-property`, and a 
 set in `setUp()` is reported as `possibly-invalid-property-write`.
 
 On PHPUnit 10 and 11, the methods with a `@before`, `@after`, `@preCondition` or `@postCondition`
-tag are run the same way. Mago can't register a method by its tag, so the extension removes some of
-Mago's reports instead: `unused-method` for the tagged method, and `uninitialized-property` or
-`possibly-invalid-property-write` for a property set by a `@before` or `@preCondition` method.
+tag are run the same way. Mago can't register a method by its tag, so the extension marks the tagged
+methods as used instead, along with the private methods and properties used only by them. It also
+removes Mago's `uninitialized-property` report for a property set by a `@before` or `@preCondition`
+method, or by a method of the class called by it, and `possibly-invalid-property-write` for a
+readonly property set by the tagged method itself.
 
 The `#[Before]`, `#[After]`, `#[PreCondition]` and `#[PostCondition]` methods are called by
 PHPUnit, so a private or protected one in a final class isn't reported as `unused-method`.
@@ -667,11 +669,11 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
   a parameter with the same docblock type as the return value, as in `@param T` with `@return T`,
   is only reported when the native types can never match. The same goes for a type alias, a
   conditional type or a class constant type used for both.
-- A property counts as set by a `@before` or `@preCondition` method when the method assigns it,
-  as in `$this->name = ...`, `$this->name[] = ...` or `[$this->name, $other] = ...`, outside a
-  closure. An assignment on only one branch counts too. A property set through another method, or
-  by a tagged method of a trait or a parent class, is still reported. So is a private method or
-  property that only a tagged method uses, as `unused-method` or `unused-property`.
+- A property counts as set by a `@before` or `@preCondition` method when the method, or a method
+  of the class in the same file called by it, assigns it, as in `$this->name = ...`,
+  `$this->name[] = ...` or `[$this->name, $other] = ...`, outside a closure. An assignment on only
+  one branch counts too. A property set by a tagged method of a trait is still reported, and so is a
+  readonly property set through a called method.
 - A property set by one of the [lifecycle methods](#lifecycle-methods) from a trait is reported as
   `uninitialized-property`, or as `missing-constructor` when the trait declares the property. A
   trait declared above the test class in the same file works. The same report shows up when a

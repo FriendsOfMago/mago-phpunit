@@ -105,6 +105,7 @@ final class TestClassHook implements ClassLikeAnalysisHook
         AnnotationSpaceCheck::check($test);
         NonPublicTestCheck::check($test);
         HookMethodCheck::check($test);
+        LifecycleTagReferences::add($test, $context->references);
     }
 
     /**

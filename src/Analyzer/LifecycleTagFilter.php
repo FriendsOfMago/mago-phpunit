@@ -17,6 +17,8 @@ use MagoPHPUnit\Internal\Text\Docblocks;
 use MagoPHPUnit\Internal\Text\PhpTokens;
 use PhpToken;
 
+use function array_flip;
+use function array_intersect_key;
 use function array_key_exists;
 use function array_map;
 use function array_pop;
@@ -30,30 +32,32 @@ use function strtolower;
 use const T_CLASS;
 use const T_COALESCE_EQUAL;
 use const T_DOUBLE_COLON;
+use const T_ELLIPSIS;
 use const T_FN;
 use const T_FUNCTION;
 use const T_LIST;
-use const T_NAME_QUALIFIED;
-use const T_NAMESPACE;
 use const T_NEW;
 use const T_OBJECT_OPERATOR;
+use const T_STATIC;
 use const T_STRING;
 use const T_VARIABLE;
 
 /**
- * Drops Mago's reports on the methods marked with the lifecycle tags of PHPUnit 10 and 11, and on the properties they set.
+ * Drops Mago's reports on the properties set by the methods with the `@before` and `@preCondition` tags of PHPUnit 10 and 11.
  *
  * The extension registers the methods with `#[Before]` and similar
- * attributes with Mago, so they count as initializers and as used. Mago
- * can't register a method by a docblock tag, so the methods with a
- * `@before`, `@after`, `@preCondition` or `@postCondition` tag are handled
- * here. PHPUnit 12 and later ignore these tags, and so does this filter.
+ * attributes with Mago, so they count as initializers. Mago can't register
+ * a method by a docblock tag, so the methods with a `@before` or
+ * `@preCondition` tag are handled here. `LifecycleTagReferences` marks the
+ * tagged methods as used. PHPUnit 12 and later ignore these tags, and so
+ * does this filter.
  *
  * Only the test class's own methods in the analyzed file are read. A
  * method with a PHPUnit attribute is left out, since PHPUnit 10 and 11
- * ignore its tags then. A property counts as set when a `@before` or
- * `@preCondition` method assigns it, as `$this->name = ...`, outside a
- * closure or an anonymous class. An assignment on one branch counts too.
+ * ignore its tags then. A property counts as set when a tagged method, or
+ * a method of the class called by it, assigns it, as `$this->name = ...`,
+ * outside a closure or an anonymous class. An assignment on one branch
+ * counts too.
  *
  * @internal
  *
@@ -69,11 +73,6 @@ final class LifecycleTagFilter implements IssueFilterHook
      * The tags of the methods run before each test, which set properties like a constructor.
      */
     private const BEFORE = ['before', 'preCondition'];
-
-    /**
-     * The tags of all the methods run around each test.
-     */
-    private const LIFECYCLE = ['before', 'after', 'preCondition', 'postCondition'];
 
     private const FIELDS = MethodFields::NAMES | MethodFields::LOCATIONS | MethodFields::ATTRIBUTES;
 
@@ -93,18 +92,11 @@ final class LifecycleTagFilter implements IssueFilterHook
     private static array $tagged = [];
 
     /**
-     * Each named class in the last file, with the span of its body.
-     *
-     * @var list<array{string, int, int}>|null
-     */
-    private static ?array $classes = null;
-
-    /**
-     * Filters the reports on uninitialized properties, on readonly writes and on unused methods.
+     * Filters the reports on uninitialized properties and on readonly writes.
      */
     public function getCodes(): array
     {
-        return ['uninitialized-property', 'possibly-invalid-property-write', 'unused-method'];
+        return ['uninitialized-property', 'possibly-invalid-property-write'];
     }
 
     /**
@@ -113,7 +105,7 @@ final class LifecycleTagFilter implements IssueFilterHook
     public function filterIssue(IssueFilterContext $context): IssueFilterDecision
     {
         if (
-            preg_match('/@(?:before|after|precondition|postcondition)\b/i', $context->contents) !== 1
+            preg_match('/@(?:before|precondition)\b/i', $context->contents) !== 1
             || !PHPUnitFeatures::readsAnnotations($context->codebase)
         ) {
             return IssueFilterDecision::Keep;
@@ -122,7 +114,6 @@ final class LifecycleTagFilter implements IssueFilterHook
         if (self::$contents !== $context->contents) {
             self::$contents = $context->contents;
             self::$tagged = [];
-            self::$classes = null;
         }
 
         $issue = $context->issue;
@@ -132,7 +123,6 @@ final class LifecycleTagFilter implements IssueFilterHook
         }
 
         $explained = match ($issue->code) {
-            'unused-method' => self::isLifecycleMethod($context, $where),
             'uninitialized-property' => self::isSetBefore($context, $issue->message),
             'possibly-invalid-property-write' => self::isWrittenBefore($context, $issue->message, $where),
             default => false,
@@ -142,26 +132,10 @@ final class LifecycleTagFilter implements IssueFilterHook
     }
 
     /**
-     * Whether the method named at the span has a lifecycle tag.
-     */
-    private static function isLifecycleMethod(IssueFilterContext $context, Span $name): bool
-    {
-        $class = self::enclosingClass($context->contents, $name->start);
-        if ($class === null) {
-            return false;
-        }
-
-        foreach (self::taggedMethods($context, $class, self::LIFECYCLE) as $method) {
-            if ($method->nameLocation?->span->start === $name->start) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Whether a `@before` or `@preCondition` method of the class in the message assigns the property.
+     * Whether a `@before` or `@preCondition` method of the class in the message assigns the property, directly or through a method called by it.
+     *
+     * Only the class's own methods in the analyzed file are followed, through
+     * calls on `$this`, `self` and `static`.
      */
     private static function isSetBefore(IssueFilterContext $context, string $message): bool
     {
@@ -177,14 +151,98 @@ final class LifecycleTagFilter implements IssueFilterHook
         }
 
         $tokens = PhpTokens::of($context->contents);
+        $own = null;
+        $queue = [];
         foreach (self::taggedMethods($context, $matches[2], self::BEFORE) as $method) {
             $span = $method->location?->span;
-            if ($span !== null && self::assigns($tokens, $span, $matches[1])) {
+            if ($span !== null) {
+                $queue[] = $span;
+            }
+        }
+
+        $seen = [];
+        while ($queue !== []) {
+            $span = array_pop($queue);
+            if (array_key_exists($span->start, $seen)) {
+                continue;
+            }
+
+            $seen[$span->start] = true;
+            if (self::assigns($tokens, $span, $matches[1])) {
                 return true;
+            }
+
+            $own ??= self::ownMethods($context, $matches[2]);
+            foreach (array_intersect_key($own, array_flip(self::calls($tokens, $span))) as $called) {
+                $queue[] = $called;
             }
         }
 
         return false;
+    }
+
+    /**
+     * The lowercase names of the methods called on `$this`, `self` or `static` by the method's own code.
+     *
+     * A method taken as a first-class callable, such as `$this->m(...)`,
+     * isn't called there, so its name is left out. `...` is the last token
+     * of the argument list only in that form. A call with a spread
+     * argument, such as `$this->m(...$args)`, is counted.
+     *
+     * @param list<PhpToken> $tokens
+     * @return list<string>
+     */
+    private static function calls(array $tokens, Span $method): array
+    {
+        $calls = [];
+        foreach (self::ownTokens($tokens, $method) as $index) {
+            $token = $tokens[$index];
+            $isThis = $token->id === T_VARIABLE && $token->text === '$this';
+            $isClass = $token->id === T_STATIC || $token->id === T_STRING && strtolower($token->text) === 'self';
+            if (!$isThis && !$isClass) {
+                continue;
+            }
+
+            $operator = PhpTokens::next($tokens, $index + 1);
+            $expected = $isThis ? T_OBJECT_OPERATOR : T_DOUBLE_COLON;
+            if ($operator === null || $tokens[$operator]->id !== $expected) {
+                continue;
+            }
+
+            $name = PhpTokens::next($tokens, $operator + 1);
+            $open = $name === null ? null : PhpTokens::next($tokens, $name + 1);
+            if ($name === null || $tokens[$name]->id !== T_STRING || $open === null || $tokens[$open]->text !== '(') {
+                continue;
+            }
+
+            $close = PhpTokens::closer($tokens, $open, open: '(', close: ')');
+            $last = PhpTokens::previous($tokens, $close - 1);
+            if ($last === null || $tokens[$last]->id !== T_ELLIPSIS) {
+                $calls[] = strtolower($tokens[$name]->text);
+            }
+        }
+
+        return $calls;
+    }
+
+    /**
+     * The span of each of the class's own methods in the analyzed file, by lowercase name.
+     *
+     * @return array<string, Span>
+     */
+    private static function ownMethods(IssueFilterContext $context, string $class): array
+    {
+        $spans = [];
+        foreach ($context->codebase->findMethods(class: $class, fields: self::FIELDS, declaredOnly: true) as $method) {
+            $location = $method->location;
+            if ($location === null || $location->file !== $context->file || $method->name === null) {
+                continue;
+            }
+
+            $spans[strtolower($method->name)] = $location->span;
+        }
+
+        return $spans;
     }
 
     /**
@@ -450,79 +508,5 @@ final class LifecycleTagFilter implements IssueFilterHook
         $parents = $codebase->getClassLike($class)->parentClasses ?? [];
 
         return in_array(self::TEST_CASE, array_map(strtolower(...), $parents), strict: true);
-    }
-
-    /**
-     * The name of the innermost named class whose body holds the offset, or null.
-     */
-    private static function enclosingClass(string $contents, int $offset): ?string
-    {
-        $found = null;
-        foreach (self::$classes ??= self::classes($contents) as [$name, $start, $end]) {
-            if ($start >= $offset || $offset >= $end) {
-                continue;
-            }
-
-            $found = $name;
-        }
-
-        return $found;
-    }
-
-    /**
-     * Each named class of the file, with the offsets of its braces.
-     *
-     * A `namespace` keyword counts only when a name or a `{` follows it, so
-     * a named argument called `namespace` doesn't change the namespace.
-     *
-     * @return list<array{string, int, int}>
-     *
-     * @mago-expect lint:halstead
-     */
-    private static function classes(string $contents): array
-    {
-        $tokens = PhpTokens::of($contents);
-        $count = count($tokens);
-        $namespace = '';
-        $found = [];
-        foreach ($tokens as $index => $token) {
-            $next = PhpTokens::next($tokens, $index + 1);
-            $following = $next === null ? null : $tokens[$next];
-            if ($token->id === T_NAMESPACE && $following !== null) {
-                if ($following->id === T_STRING || $following->id === T_NAME_QUALIFIED) {
-                    $namespace = $following->text . '\\';
-                }
-
-                if ($following->text === '{') {
-                    $namespace = '';
-                }
-
-                continue;
-            }
-
-            $previous = PhpTokens::previous($tokens, $index - 1);
-            if (
-                $token->id !== T_CLASS
-                || $following === null
-                || $following->id !== T_STRING
-                || $previous !== null && in_array($tokens[$previous]->id, [T_DOUBLE_COLON, T_NEW], strict: true)
-            ) {
-                continue;
-            }
-
-            $open = (int) $next;
-            while ($open < $count && $tokens[$open]->text !== '{') {
-                $open++;
-            }
-
-            if ($open >= $count) {
-                continue;
-            }
-
-            $close = PhpTokens::closer($tokens, $open, open: '{', close: '}');
-            $found[] = [$namespace . $following->text, $tokens[$open]->pos, $tokens[$close]->pos];
-        }
-
-        return $found;
     }
 }

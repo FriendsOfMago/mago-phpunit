@@ -252,7 +252,7 @@ final class AnnotatedHooksTest extends TestCase
 // Corpus: PHPUnit 11 and earlier.
 
 /**
- * Only an assignment in the tagged method's own code counts.
+ * An assignment in the tagged method's own code counts, and one in a method of the class called by it.
  */
 final class AnnotatedAssignmentsTest extends TestCase
 {
@@ -267,14 +267,25 @@ final class AnnotatedAssignmentsTest extends TestCase
     // @mago-expect analysis:uninitialized-property
     private Thing $inClosure;
 
-    // @mago-expect analysis:uninitialized-property
     private Thing $inHelper;
+
+    private Thing $inChain;
+
+    // @mago-expect analysis:uninitialized-property
+    private Thing $inTestHelper;
+
+    // @mago-expect analysis:uninitialized-property
+    private Thing $inCallable;
+
+    private int $cleanUps = 0;
 
     public function testThing(): void
     {
         $this->assertSame([$this->onBranch, $this->inComment], [$this->onBranch, $this->inComment]);
         $this->assertSame([$this->inString, $this->inClosure], [$this->inString, $this->inClosure]);
-        $this->assertSame($this->inHelper, $this->inHelper);
+        $this->assertSame([$this->inHelper, $this->inChain], [$this->inHelper, $this->inChain]);
+        $this->setInTest();
+        $this->assertSame([$this->inTestHelper, $this->inCallable], [$this->inTestHelper, $this->inCallable]);
     }
 
     /**
@@ -293,15 +304,57 @@ final class AnnotatedAssignmentsTest extends TestCase
         };
         $set();
         $this->setHelper();
+        $this->chain();
+        $later = $this->setInCallable(...);
+        $this->assertIsCallable($later);
     }
 
     /**
-     * Only used by a tagged method, which Mago doesn't treat as used.
+     * @after
      */
-    // @mago-expect analysis:unused-method
+    protected function cleanUp(): void
+    {
+        $this->cleanUps++;
+    }
+
+    /**
+     * Only used by a tagged method, which counts as used.
+     */
     private function setHelper(): void
     {
         $this->inHelper = new Thing();
+    }
+
+    /**
+     * Calls the method that sets the property, with a spread argument.
+     */
+    private function chain(): void
+    {
+        $this->setInChain(...[new Thing()]);
+    }
+
+    /**
+     * Reached from the tagged method through another method.
+     */
+    private function setInChain(Thing ...$things): void
+    {
+        $this->inChain = $things[0] ?? new Thing();
+    }
+
+    /**
+     * Only taken as a first-class callable, so it isn't called by the tagged method.
+     */
+    private function setInCallable(): void
+    {
+        $this->inCallable = new Thing();
+    }
+
+    /**
+     * Only called by a test.
+     */
+    private function setInTest(): void
+    {
+        $this->inTestHelper = new Thing();
     }
 }
 
@@ -366,44 +419,6 @@ final class AnnotatedWritesTest extends TestCase
     {
         return $function;
     }
-}
-
-// Corpus: PHPUnit 11 and earlier.
-
-/**
- * A named argument called `namespace` doesn't hide the namespace of the classes after it.
- */
-final class NamespaceArgumentTest extends TestCase
-{
-    public function testThing(): void
-    {
-        $this->assertSame('x', self::named(namespace: 'x'));
-    }
-
-    /**
-     * @after
-     */
-    protected function cleanUp(): void {}
-
-    private static function named(string $namespace): string
-    {
-        return $namespace;
-    }
-}
-
-// Corpus: PHPUnit 11 and earlier.
-
-final class AfterNamespaceArgumentTest extends TestCase
-{
-    public function testNothing(): void
-    {
-        $this->addToAssertionCount(1);
-    }
-
-    /**
-     * @after
-     */
-    protected function cleanUp(): void {}
 }
 
 // Corpus: PHPUnit 11 and earlier.
