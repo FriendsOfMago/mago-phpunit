@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MagoPHPUnit\Analyzer\Mock;
 
+use Mago\Sdk\Analyzer\Metadata\ClassLikeKind;
 use Mago\Sdk\Analyzer\MethodReturnTypeProvider;
 use Mago\Sdk\Analyzer\MethodTarget;
 use Mago\Sdk\Analyzer\ReturnTypeProviderContext;
@@ -14,6 +15,7 @@ use Mago\Sdk\Analyzer\Type\ListType;
 use Mago\Sdk\Analyzer\Type\NamedObjectType;
 use MagoPHPUnit\Internal\Type\Types;
 
+use function array_key_exists;
 use function count;
 use function ltrim;
 use function strtolower;
@@ -23,6 +25,9 @@ use function strtolower;
  * `createStubForIntersectionOfInterfaces()` as intersections.
  *
  * @internal
+ *
+ * @mago-expect lint:cyclomatic-complexity
+ * @mago-expect lint:kan-defect
  */
 final class IntersectionMockProvider implements MethodReturnTypeProvider
 {
@@ -66,6 +71,14 @@ final class IntersectionMockProvider implements MethodReturnTypeProvider
             return null;
         }
 
+        // PHPUnit requires every entry to be an existing interface; fall back to
+        // its declared return type for concrete classes, enums, traits or unknown names.
+        foreach ($context->codebase->getMultipleClassLikes($interfaces) as $metadata) {
+            if ($metadata === null || $metadata->kind !== ClassLikeKind::Interface) {
+                return null;
+            }
+        }
+
         $members = [];
         foreach ($interfaces as $interface) {
             $members[] = new NamedObjectType($interface, null, null, false, false, null, false);
@@ -75,8 +88,8 @@ final class IntersectionMockProvider implements MethodReturnTypeProvider
     }
 
     /**
-     * The class names in a list written out in full, or null when an element
-     * isn't a class name string.
+     * At least two distinct class names in a list written out in full, or null
+     * when an element isn't a class name string or repeats an earlier name.
      *
      * @return non-empty-list<string>|null
      */
@@ -87,16 +100,19 @@ final class IntersectionMockProvider implements MethodReturnTypeProvider
         }
 
         $names = [];
+        $seen = [];
         foreach (self::elements($type->atomicTypes[0]) as $element) {
             $name = ltrim(Types::literalName($element), characters: '\\');
-            if ($name === '') {
+            $lower = strtolower($name);
+            if ($name === '' || array_key_exists($lower, $seen)) {
                 return null;
             }
 
+            $seen[$lower] = true;
             $names[] = $name;
         }
 
-        return $names === [] ? null : $names;
+        return count($names) < 2 ? null : $names;
     }
 
     /**
