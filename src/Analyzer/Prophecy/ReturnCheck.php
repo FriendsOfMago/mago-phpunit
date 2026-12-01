@@ -8,10 +8,14 @@ use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
 use Mago\Sdk\Analyzer\NodeAnalysisContext;
 use Mago\Sdk\Analyzer\Type;
 use Mago\Sdk\Analyzer\Type\AtomicType;
+use Mago\Sdk\Analyzer\Type\NamedObjectType;
 use Mago\Sdk\Analyzer\TypeComparison;
 use Mago\Sdk\Reporting\Level;
+use MagoPHPUnit\Internal\Type\SettledType;
 
+use function array_filter;
 use function array_map;
+use function array_values;
 use function in_array;
 
 /**
@@ -37,7 +41,9 @@ final class ReturnCheck
     public static function types(FunctionLikeMetadata $method, string $class): ?array
     {
         $native = $method->declaredReturnType?->type;
-        $returned = $method->returnType->type ?? $native;
+        // A docblock type that depends on a template isn't known in the
+        // call, so the native type is used in its place.
+        $returned = SettledType::orNative($method->returnType->type ?? $native, $native);
         $accepted = RevealedType::returning($returned, $class);
         if ($returned === null || $accepted === null) {
             return null;
@@ -86,25 +92,26 @@ final class ReturnCheck
     }
 
     /**
-     * Whether some part of the native return type, with the scalars PHP
-     * converts to it, fits the parameter type.
+     * Whether the parameter type and the native return type, with the
+     * scalars PHP converts to it, can hold the same value.
+     *
+     * For example, a `\Countable` parameter and a `\Traversable` return type
+     * can both hold an `\ArrayObject`. The prophecies in the converted type
+     * are left out. `ObjectProphecy` isn't final, so any interface parameter
+     * could hold one, though the double never returns it.
      */
     public static function overlaps(NodeAnalysisContext $context, Type $parameter, ?Type $converted): bool
     {
-        if ($converted === null) {
-            return false;
-        }
+        $plain = array_values(array_filter(
+            $converted->atomicTypes ?? [],
+            static fn(AtomicType $atomic): bool => !$atomic instanceof NamedObjectType
+            || !in_array(
+                $atomic->name,
+                [ProphesizedMethod::OBJECT_PROPHECY, ProphesizedMethod::PROPHECY_INTERFACE],
+                strict: true,
+            ),
+        ));
 
-        return in_array(
-            true,
-            $context->types->compareMultiple(array_map(
-                static fn(AtomicType $atomic): TypeComparison => TypeComparison::containedBy(
-                    Type::fromAtomic($atomic),
-                    $parameter,
-                ),
-                $converted->atomicTypes,
-            )),
-            strict: true,
-        );
+        return $plain !== [] && $context->types->canBeIdentical($parameter, Type::fromAtomics(...$plain));
     }
 }

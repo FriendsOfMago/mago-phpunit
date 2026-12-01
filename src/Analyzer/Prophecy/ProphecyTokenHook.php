@@ -29,11 +29,15 @@ use function substr;
 
 /**
  * Reports an argument token that can't match the argument of the
- * prophesized method it stands for.
+ * prophesized method it stands for, and a named argument that's matched by
+ * Prophecy against another parameter.
+ *
+ * Both checks walk the same arguments, so they share one hook.
  *
  * @internal
  *
  * @mago-expect lint:cyclomatic-complexity
+ * @mago-expect lint:kan-defect
  */
 final class ProphecyTokenHook implements MethodCallAnalysisHook
 {
@@ -84,11 +88,13 @@ final class ProphecyTokenHook implements MethodCallAnalysisHook
 
     /**
      * Checks each token passed to a call that sets up a method, up to an
-     * `Argument::cetera()` token.
+     * `Argument::cetera()` token or a named argument that isn't at the
+     * position of its parameter.
      *
      * The double gets the arguments of the method's parameter types, so a
      * token for another type never matches. The test then fails with an
-     * unexpected call, or the setup never takes effect.
+     * unexpected call, or the setup never takes effect. A named argument out
+     * of position is reported by NamedArgumentCheck.
      */
     public function analyze(NodeAnalysisContext $context): void
     {
@@ -114,7 +120,11 @@ final class ProphecyTokenHook implements MethodCallAnalysisHook
 
         foreach ($call->arguments as $index => $argument) {
             $matcher = self::matcher($context->argumentTypes[$index] ?? null);
-            if ($argument->name !== null || $argument->unpacked || $matcher === 'AnyValues') {
+            if ($argument->unpacked || $matcher === 'AnyValues') {
+                return;
+            }
+
+            if ($argument->name !== null && !NamedArgumentCheck::inPosition($context, $argument, $index, $method)) {
                 return;
             }
 
@@ -139,7 +149,7 @@ final class ProphecyTokenHook implements MethodCallAnalysisHook
         FunctionLikeMetadata $method,
     ): void {
         $class = (string) $method->identifier->class;
-        $declared = $parameter->type?->type;
+        $declared = SettledType::orNative($parameter->type?->type, $parameter->declaredType?->type);
         if ($declared === null || !SettledType::is($declared) || UncheckedValue::at($declared)) {
             return;
         }

@@ -69,6 +69,9 @@ final class ProphecyReturnTest extends TestCase
         $mailbox->send(new Thing())->willReturn();
         // @mago-expect analysis:phpunit/prophecy-invalid-return
         $mailbox->copyTo('a@example.com')->willReturn([]);
+        // A return type with a template is checked against the native type.
+        // @mago-expect analysis:phpunit/prophecy-invalid-return
+        $mailbox->make(Thing::class)->willReturn('thing');
     }
 
     /**
@@ -134,6 +137,31 @@ final class ProphecyReturnTest extends TestCase
         $relay->pass('hello')->willReturnArgument(-1);
         // @mago-expect analysis:phpunit/prophecy-invalid-return
         $this->prophesize(Stack::class)->pick(1, '2')->willReturnArgument(1);
+        // A parameter with a template is compared by its native type.
+        // @mago-expect analysis:phpunit/prophecy-invalid-return
+        $this->prophesize(Feed::class)->around(new Thing())->willReturnArgument(0);
+        // An argument may fit both types, such as an `\ArrayObject`, so it's a warning, not an error.
+        // @mago-expect analysis:phpunit/prophecy-invalid-return
+        $this
+            ->prophesize(Feed::class)
+            ->wrap(new \ArrayObject())
+            ->willReturnArgument(0);
+        // The template ties the argument to the returned value.
+        $this->prophesize(Feed::class)->keep(new Thing())->willReturnArgument(0);
+        // A tie doesn't hide native types that can never match.
+        // @mago-expect analysis:phpunit/prophecy-invalid-return
+        $this->prophesize(Feed::class)->same('one')->willReturnArgument(0);
+        // `W` and `W&\Countable` aren't the same type, so they aren't tied.
+        // @mago-expect analysis:phpunit/prophecy-invalid-return
+        $this->prophesize(Feed::class)->counted(new Thing())->willReturnArgument(0);
+        // Two class constants of one class aren't the same type.
+        // @mago-expect analysis:phpunit/prophecy-invalid-return
+        $this->prophesize(Feed::class)->pick(Feed::FIRST)->willReturnArgument(0);
+        // `bool` and `false` aren't the same type.
+        // @mago-expect analysis:phpunit/prophecy-invalid-return
+        $this->prophesize(Feed::class)->flag(true)->willReturnArgument(0);
+        // A flag set by `@ignore-nullable-return` doesn't change the type.
+        $this->prophesize(Feed::class)->maybe(new Thing())->willReturnArgument(0);
     }
 
     /**
@@ -148,6 +176,9 @@ final class ProphecyReturnTest extends TestCase
         $relay->things()->willYield([$this->prophesize(Thing::class)]);
         // @mago-expect analysis:phpunit/prophecy-invalid-return
         $relay->name()->willYield(['name']);
+        // The native return type is checked when the docblock type has a template.
+        // @mago-expect analysis:phpunit/prophecy-invalid-return
+        $this->prophesize(Feed::class)->around(new Thing())->willYield([]);
     }
 
     /**

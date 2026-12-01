@@ -12,6 +12,9 @@ use Mago\Sdk\Analyzer\Type\ClassLikeStringKind;
 use Mago\Sdk\Analyzer\Type\ClassLikeStringType;
 use Mago\Sdk\Analyzer\Type\ClassLikeStringVariant;
 use Mago\Sdk\Analyzer\Type\EnumType;
+use Mago\Sdk\Analyzer\Type\GenericParameterType;
+use Mago\Sdk\Analyzer\Type\GenericParent;
+use Mago\Sdk\Analyzer\Type\GenericParentKind;
 use Mago\Sdk\Analyzer\Type\IterableType;
 use Mago\Sdk\Analyzer\Type\KeyedArrayType;
 use Mago\Sdk\Analyzer\Type\ListElement;
@@ -104,6 +107,22 @@ final class TypeTextTest extends TestCase
             new ObjectProperty('age', optional: true, type: Type::int()),
         ], sealed: false);
         self::assertSame('object{name: string, age?: int, ...}', TypeText::of(Type::fromAtomic($shape)));
+    }
+
+    /**
+     * A template prints its intersections, in parentheses inside a union.
+     */
+    public function testPrintsTemplateIntersections(): void
+    {
+        $template = new GenericParameterType(
+            'T',
+            Type::object(),
+            new GenericParent(GenericParentKind::ClassLike, 'Repository'),
+            [new NamedObjectType('Marker', null, null, false, false, null, false)],
+        );
+
+        self::assertSame('T&Marker', TypeText::of(Type::fromAtomic($template)));
+        self::assertSame('(T&Marker)|null', TypeText::of(Type::fromAtomics($template, ...Type::null()->atomicTypes)));
     }
 
     /**

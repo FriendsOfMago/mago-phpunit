@@ -239,6 +239,49 @@ final class ProphecyArgumentsTest extends TestCase
     }
 
     /**
+     * Prophecy matches named arguments by their position.
+     *
+     * A named argument out of order, or after a skipped parameter, is matched
+     * against another parameter.
+     */
+    public function testNamed(): void
+    {
+        $notifier = $this->prophesize(Notifier::class);
+        $notifier->notify(to: 'a', subject: 's')->willReturn(true);
+        $notifier->notify('a', subject: 's', urgent: true)->willReturn(true);
+        $notifier->notify('a', 's', true, 'b', 'c')->willReturn(true);
+        $notifier->notify(Argument::cetera(), urgent: true)->willReturn(true);
+        // @mago-expect analysis:phpunit/prophecy-named-argument
+        $notifier->notify(subject: 's', to: 'a')->willReturn(true);
+        // @mago-expect analysis:phpunit/prophecy-named-argument
+        $notifier->notify(to: 'a', urgent: true)->willReturn(true);
+        // @mago-expect analysis:phpunit/prophecy-named-argument
+        $notifier->notify('a', urgent: true, subject: 's')->willReturn(true);
+        // Prophecy stops matching at `Argument::cetera()`, also after a name.
+        $notifier->notify(to: 'a', urgent: Argument::cetera())->willReturn(true);
+        $this->prophesize(Stack::class)->pick(index: Argument::cetera())->willReturn(1);
+        // The variadic parameter doesn't take the name in a prophecy call.
+        // @mago-expect analysis:phpunit/prophecy-named-argument
+        $notifier->notify(to: 'a', copies: 'b')->willReturn(true);
+        // A token in a named argument at its position is checked.
+        // @mago-expect analysis:phpunit/prophecy-token-mismatch
+        $notifier->notify(to: Argument::type('int'))->willReturn(true);
+    }
+
+    /**
+     * A prophecy of a `Traversable` is revealed for an `iterable`, and a
+     * token for a parameter with a template is checked against the native type.
+     */
+    public function testRevealedAndNative(): void
+    {
+        $feed = $this->prophesize(Feed::class);
+        $items = $this->prophesize(\Iterator::class);
+        $feed->filter($items)->willReturn($items);
+        // @mago-expect analysis:phpunit/prophecy-token-mismatch
+        $feed->around(Argument::type('int'))->willReturn([]);
+    }
+
+    /**
      * A prophecy documented as one is checked the same way.
      *
      * @param ObjectProphecy<Mailbox> $mailbox

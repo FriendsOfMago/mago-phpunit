@@ -7,6 +7,7 @@ namespace MagoPHPUnit\Analyzer\Prophecy;
 use Mago\Sdk\Analyzer\FileAnalysisRequirement;
 use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
+use Mago\Sdk\Analyzer\Metadata\ParameterMetadata;
 use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
 use Mago\Sdk\Analyzer\MethodTarget;
 use Mago\Sdk\Analyzer\NodeAnalysisContext;
@@ -18,6 +19,7 @@ use MagoPHPUnit\Internal\Type\SettledType;
 use MagoPHPUnit\Internal\Type\TypeText;
 
 use function count;
+use function serialize;
 
 /**
  * Reports a `willReturnArgument()` call whose argument the prophesized method can't return.
@@ -65,6 +67,8 @@ final class ProphecyReturnArgumentHook implements MethodCallAnalysisHook
      * type the method can't return.
      *
      * The double returns null when the call doesn't have the argument.
+     *
+     * @mago-expect lint:halstead
      */
     private static function checkArgument(
         NodeAnalysisContext $context,
@@ -96,7 +100,9 @@ final class ProphecyReturnArgumentHook implements MethodCallAnalysisHook
         $parameters = $method->parameters;
         $last = $parameters[count($parameters) - 1] ?? null;
         $parameter = $parameters[$index] ?? ($last?->flags->contains(MetadataFlags::VARIADIC) === true ? $last : null);
-        $value = $parameter === null ? Type::null() : $parameter->type?->type;
+        $value = $parameter === null
+            ? Type::null()
+            : SettledType::orNative($parameter->type?->type, $parameter->declaredType?->type);
         if ($value === null || !SettledType::is($value)) {
             return;
         }
@@ -112,6 +118,10 @@ final class ProphecyReturnArgumentHook implements MethodCallAnalysisHook
         // call with an extra argument returns it past the parameters.
         if ($parameter === null || $level === Level::Error && ReturnCheck::overlaps($context, $value, $types[2])) {
             $level = Level::Warning;
+        }
+
+        if ($level === Level::Warning && self::isTied($method, $parameter)) {
+            return;
         }
 
         $name = "{$class}::{$method->originalName}()";
@@ -130,5 +140,32 @@ final class ProphecyReturnArgumentHook implements MethodCallAnalysisHook
                 help: "Return an argument of the method's return type.",
             );
         Reporter::report($context, $level, ProphecyReturnHook::CODE, $issue);
+    }
+
+    /**
+     * Whether the parameter and the return value have the same docblock type that isn't settled, as in `@param T` with `@return T`.
+     *
+     * The returned argument fits the return type in that case. That link
+     * isn't visible in the native types, so a warning from them is dropped.
+     * A type isn't settled when it depends on a template, a type alias, a
+     * conditional type, a class constant or a name that isn't known.
+     *
+     * The atomic types are compared in their serialized form. The printed
+     * text is the same for two class constants of one class, and a loose
+     * `==` finds `bool` equal to `false` and `'10'` equal to `'10.0'`. The
+     * flags of the two outer types, such as the one set by
+     * `@ignore-nullable-return`, are left out.
+     */
+    private static function isTied(FunctionLikeMetadata $method, ?ParameterMetadata $parameter): bool
+    {
+        $declared = $parameter?->type?->type;
+        $returned = $method->returnType->type ?? null;
+
+        return (
+            $declared !== null
+            && $returned !== null
+            && !SettledType::is($declared)
+            && serialize($declared->atomicTypes) === serialize($returned->atomicTypes)
+        );
     }
 }

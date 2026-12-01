@@ -73,14 +73,9 @@ final class ProphecyYieldHook implements MethodCallAnalysisHook
         FunctionLikeMetadata $method,
         string $class,
     ): void {
-        $native = $method->declaredReturnType?->type;
-        $returned = $method->returnType->type ?? $native;
-        if ($returned === null || !SettledType::is($returned)) {
-            return;
-        }
-
         // A native type doesn't have type parameters, so a plain `Generator`
-        // is compared with it.
+        // is compared with it, also when the docblock type has a template.
+        $native = $method->declaredReturnType?->type;
         $name = "{$class}::{$method->originalName}()";
         if ($native !== null && !$context->types->isContainedBy(Type::namedObject('Generator'), $native)) {
             Reporter::report(
@@ -99,7 +94,10 @@ final class ProphecyYieldHook implements MethodCallAnalysisHook
             return;
         }
 
-        self::checkItems($context, $call, $name, $returned);
+        $returned = $method->returnType->type ?? $native;
+        if ($returned !== null && SettledType::is($returned)) {
+            self::checkItems($context, $call, $name, $returned);
+        }
     }
 
     /**

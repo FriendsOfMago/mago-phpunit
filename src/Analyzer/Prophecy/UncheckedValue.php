@@ -86,7 +86,7 @@ final class UncheckedValue
             $atomic instanceof NamedObjectType
             && in_array(
                 $atomic->name,
-                [ProphesizedMethod::OBJECT_PROPHECY, 'Prophecy\Prophecy\ProphecyInterface'],
+                [ProphesizedMethod::OBJECT_PROPHECY, ProphesizedMethod::PROPHECY_INTERFACE],
                 strict: true,
             )
             && ProphesizedMethod::classes(Type::fromAtomic($atomic)) === []

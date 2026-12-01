@@ -50,6 +50,15 @@ final class SettledType
     }
 
     /**
+     * The declared type, or the native type when the declared one depends on
+     * a template or on a type computed in the call.
+     */
+    public static function orNative(?Type $declared, ?Type $native): ?Type
+    {
+        return $declared === null || self::is($declared) ? $declared : $native;
+    }
+
+    /**
      * Whether the atomic type doesn't depend on a template or on a type computed in the call.
      */
     private static function settledAtomic(AtomicType $atomic): bool

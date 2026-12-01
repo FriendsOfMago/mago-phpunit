@@ -102,6 +102,80 @@ interface Counter
     public function step(int $by): int;
 }
 
+interface Notifier
+{
+    public function notify(string $to, string $subject = '', bool $urgent = false, string ...$copies): bool;
+}
+
+/**
+ * @template T of object
+ */
+interface Feed
+{
+    public const int FIRST = 1;
+
+    public const string SECOND = 'second';
+
+    public function filter(iterable $items): iterable;
+
+    /**
+     * @param T $item
+     *
+     * @return list<T>
+     */
+    public function around(object $item): array;
+
+    public function wrap(\Countable $items): \Traversable;
+
+    /**
+     * @template U of Thing
+     *
+     * @param U $item
+     *
+     * @return U
+     */
+    public function keep(object $item): Thing;
+
+    /**
+     * @param T $item
+     *
+     * @return T
+     */
+    public function same(string $item): object;
+
+    /**
+     * @template W of object
+     *
+     * @param W $item
+     *
+     * @return W&\Countable
+     */
+    public function counted(object $item): \Countable;
+
+    /**
+     * @param self::FIRST $item
+     *
+     * @return self::SECOND
+     */
+    public function pick(int $item): string;
+
+    /**
+     * @param T|bool $item
+     *
+     * @return T|false
+     */
+    public function flag(object|bool $item): Thing|false;
+
+    /**
+     * @param T|null $item
+     *
+     * @return T|null
+     *
+     * @ignore-nullable-return
+     */
+    public function maybe(?object $item): ?Thing;
+}
+
 interface Namer
 {
     public function step(string $by): string;

@@ -11,6 +11,7 @@ use Mago\Sdk\Analyzer\Type\AtomicType;
 use Mago\Sdk\Analyzer\Type\ClassLikeStringKind;
 use Mago\Sdk\Analyzer\Type\ClassLikeStringType;
 use Mago\Sdk\Analyzer\Type\EnumType;
+use Mago\Sdk\Analyzer\Type\GenericParameterType;
 use Mago\Sdk\Analyzer\Type\IntegerType;
 use Mago\Sdk\Analyzer\Type\IterableType;
 use Mago\Sdk\Analyzer\Type\KeyedArrayType;
@@ -186,7 +187,7 @@ final class TypeText
         return implode(
             '|',
             array_unique(array_map(static fn(array $part): string => $union
-                && $part[0] instanceof NamedObjectType
+                && ($part[0] instanceof NamedObjectType || $part[0] instanceof GenericParameterType)
                 && ($part[0]->intersections ?? []) !== []
                     ? "({$part[1]})"
                     : $part[1], $parts)),
@@ -225,6 +226,10 @@ final class TypeText
             $atomic instanceof ScalarType && $atomic->refinement instanceof ClassLikeStringType
                 => $this->classString($atomic->refinement),
             $atomic instanceof EnumType && $this->short => $atomic->name,
+            $atomic instanceof GenericParameterType => implode('&', [
+                $atomic->name,
+                ...array_map($this->atomic(...), $atomic->intersections ?? []),
+            ]),
             default => (string) $atomic,
         };
     }

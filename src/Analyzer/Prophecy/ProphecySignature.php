@@ -11,6 +11,7 @@ use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
 use Mago\Sdk\Analyzer\Metadata\ParameterMetadata;
 use Mago\Sdk\Analyzer\Type;
 use Mago\Sdk\Analyzer\Type\CallableParameter;
+use MagoPHPUnit\Internal\Type\SettledType;
 use MagoPHPUnit\Internal\Type\Types;
 
 use function array_slice;
@@ -86,10 +87,14 @@ final class ProphecySignature
 
     /**
      * The type taken by the parameter in a prophecy call.
+     *
+     * A docblock type that depends on a template isn't known in the call, so
+     * the native type is used in its place.
      */
     private static function accepted(Codebase $codebase, ParameterMetadata $parameter, string $class): ?Type
     {
-        $type = RevealedType::matching($parameter->type?->type, $class, $codebase);
+        $declared = SettledType::orNative($parameter->type?->type, $parameter->declaredType?->type);
+        $type = RevealedType::matching($declared, $class, $codebase);
 
         return $type === null ? null : Type::union($type, Type::namedObject(ProphecyCallProvider::ARGUMENT_MATCHER));
     }
@@ -107,7 +112,7 @@ final class ProphecySignature
     private static function ceteraPosition(array $arguments): ?int
     {
         foreach ($arguments as $position => $argument) {
-            if ($argument->name !== null || $argument->unpacked) {
+            if ($argument->unpacked) {
                 continue;
             }
 

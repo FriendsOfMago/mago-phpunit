@@ -32,8 +32,6 @@ use function array_map;
  */
 final class RevealedType
 {
-    private const PROPHECY_INTERFACE = 'Prophecy\Prophecy\ProphecyInterface';
-
     /**
      * A value matched against an argument.
      */
@@ -140,7 +138,7 @@ final class RevealedType
             $atomic instanceof NamedObjectType => $this->objectAndProphecy($atomic),
             $atomic instanceof AnyObjectType => [
                 $atomic,
-                new NamedObjectType(self::PROPHECY_INTERFACE, null, null, false, false, null, false),
+                new NamedObjectType(ProphesizedMethod::PROPHECY_INTERFACE, null, null, false, false, null, false),
             ],
             $atomic instanceof ListType => [new ListType(
                 $this->widenType($atomic->elementType),
@@ -172,11 +170,23 @@ final class RevealedType
                 $atomic->valueType === null ? null : $this->widenType($atomic->valueType),
                 $atomic->nonEmpty,
             )],
-            // An array passed for an iterable is revealed too. Any other
-            // iterable is passed as it is.
+            // An array passed for an iterable is revealed too, and so is a
+            // prophecy of a `Traversable`. The type parameters of the
+            // prophesized class aren't compared, since a prophecy of
+            // `Iterator` has `mixed` items. Any other iterable is passed as
+            // it is.
             $atomic instanceof IterableType => [
                 $atomic,
                 new KeyedArrayType(null, $atomic->keyType, $this->widenType($atomic->valueType), false),
+                new NamedObjectType(
+                    ProphesizedMethod::OBJECT_PROPHECY,
+                    [Type::namedObject('Traversable')],
+                    null,
+                    false,
+                    false,
+                    null,
+                    false,
+                ),
             ],
             $atomic instanceof ScalarType && $this->use === self::MATCHED => LooseScalar::matched($atomic),
             $atomic instanceof ScalarType && $this->use === self::CONVERTED => LooseScalar::converted($atomic),

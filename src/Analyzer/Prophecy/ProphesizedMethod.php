@@ -26,6 +26,8 @@ final class ProphesizedMethod
 
     public const METHOD_PROPHECY = 'Prophecy\Prophecy\MethodProphecy';
 
+    public const PROPHECY_INTERFACE = 'Prophecy\Prophecy\ProphecyInterface';
+
     /**
      * The methods `TraversablePatch` adds, by lowercased name.
      */

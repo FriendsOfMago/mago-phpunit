@@ -245,6 +245,7 @@ Each check reports an analyzer issue with a `phpunit/` code.
 | `phpunit/prophecy-invalid-setup` | error | a method that Prophecy can't set up, such as a final or a private method |
 | `phpunit/prophecy-unknown-type` | error | a name given to `Argument::type()` that isn't a type or a class |
 | `phpunit/prophecy-token-mismatch` | error, or warning for a docblock type | an argument token that can never match its parameter, listed under [Prophecy calls](#prophecy-calls) |
+| `phpunit/prophecy-named-argument` | error | a named argument that isn't at the position of its parameter, so it's matched by Prophecy against another parameter |
 | `phpunit/assert-same-count` | warning | `assertSame($n, count($value))` or `assertSame($n, $value->count())`, where `assertCount()` is clearer |
 | `phpunit/invalid-data-provider` | error, or warning in two cases | a data provider or data set that PHPUnit can't use, listed under [Data providers](#data-providers) |
 | `phpunit/data-provider-mismatch` | error, or warning in two cases | a data set that doesn't fit the test's parameters, listed under [Data providers](#data-providers) |
@@ -381,6 +382,13 @@ setup with a required argument
 missing is reported, also with `shouldNotBeCalled()`. It never matches a call, so such a test only
 passes through Prophecy's error for an unexpected call. An extra argument is reported too, though
 the setup still matches a call that passes it. `Argument::cetera()` matches any arguments.
+
+Prophecy matches the arguments by their position and drops the names. A named argument that isn't
+at the position of its parameter, such as `send(subject: 'Hi', to: 'a@example.com')` or one after
+a skipped optional parameter, is matched against another parameter. The setup then usually doesn't
+match the calls it's written for. It's reported as `prophecy-named-argument`. A name collected by a
+variadic parameter is matched by position too, so it's reported the same way when it comes before
+the variadic parameter.
 
 An argument token that can never match its parameter is reported as `prophecy-token-mismatch`,
 such as `Argument::type('int')` or `Argument::containingString('x')` for an `int` parameter,
@@ -653,10 +661,12 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
 - The calls on a value typed as a prophecy of one class or another, such as
   `ObjectProphecy<A>|ObjectProphecy<B>`, aren't checked when the classes have different methods of
   that name.
-- Prophecy matches named arguments by their position. Mago matches them by their name, so a named
-  argument in another order than the parameters isn't reported.
-- The parameter and return types that depend on a template, such as `T` in a generic class, aren't
-  checked in Prophecy calls.
+- A parameter or return type that depends on a template, such as `T` in a generic class, is only
+  checked against the native type in Prophecy calls. The extension doesn't get the template
+  arguments of the class, such as `User` in `@extends Repository<User>`. `willReturnArgument()` for
+  a parameter with the same docblock type as the return value, as in `@param T` with `@return T`,
+  is only reported when the native types can never match. The same goes for a type alias, a
+  conditional type or a class constant type used for both.
 - A property counts as set by a `@before` or `@preCondition` method when the method assigns it,
   as in `$this->name = ...`, `$this->name[] = ...` or `[$this->name, $other] = ...`, outside a
   closure. An assignment on only one branch counts too. A property set through another method, or
