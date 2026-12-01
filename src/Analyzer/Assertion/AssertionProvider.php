@@ -306,8 +306,17 @@ final class AssertionProvider implements MethodAssertionProvider
     private static function count(Invocation $invocation, IntegerAssertionKind $kind): ?Assertion
     {
         $expected = $invocation->getArgument(0, 'expectedCount')?->type?->getLiteralInt();
+        if ($expected === null || $expected < 0) {
+            return null;
+        }
 
-        return $expected === null || $expected < 0 ? null : new IntegerAssertion($kind, $expected);
+        // `HasExactCount(0)` doesn't narrow a list to empty in Mago; `EmptyCountable`
+        // narrows arrays to empty while keeping `Countable` objects intact.
+        if ($expected === 0 && $kind === IntegerAssertionKind::HasExactCount) {
+            return new SimpleAssertion(SimpleAssertionKind::EmptyCountable);
+        }
+
+        return new IntegerAssertion($kind, $expected);
     }
 
     /**

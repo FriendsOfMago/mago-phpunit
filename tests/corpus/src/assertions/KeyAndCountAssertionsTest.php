@@ -121,6 +121,44 @@ final class KeyAndCountAssertionsTest extends TestCase
     }
 
     /**
+     * After `assertCount(0, ...)`, a list is empty and doesn't fit `non-empty-list`.
+     *
+     * @param list<string> $items
+     * @return non-empty-list<string>
+     */
+    public function testCountZeroOnList(array $items): array
+    {
+        $this->assertCount(0, $items);
+
+        // @mago-expect analysis:invalid-return-statement
+        return $items;
+    }
+
+    /**
+     * After `assertCount(0, ...)`, an associative array doesn't fit `non-empty-array`.
+     *
+     * @param array<string, int> $values
+     * @return non-empty-array<string, int>
+     */
+    public function testCountZeroOnArray(array $values): array
+    {
+        $this->assertCount(0, $values);
+
+        // @mago-expect analysis:invalid-return-statement
+        return $values;
+    }
+
+    /**
+     * `assertCount(0, ...)` keeps a `Countable` object alive.
+     */
+    public function testCountZeroOnCountable(\Countable $countable): int
+    {
+        $this->assertCount(0, $countable);
+
+        return $countable->count();
+    }
+
+    /**
      * After `assertNotCount()`, the list may still be empty.
      *
      * @param list<string> $items
