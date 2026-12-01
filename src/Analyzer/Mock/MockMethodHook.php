@@ -157,6 +157,10 @@ final class MockMethodHook implements MethodCallAnalysisHook
      */
     private static function problem(NodeAnalysisContext $context, array $classes, string $method): ?string
     {
+        if (PropertyHookCheck::matches($method)) {
+            return PropertyHookCheck::problem($context, $classes, $method);
+        }
+
         // PHPUnit doubles public and abstract methods. Final methods, constructors and destructors
         // aren't doubled. Methods aren't added by `__call()` or `@method` tags.
         $codebase = $context->codebase;
