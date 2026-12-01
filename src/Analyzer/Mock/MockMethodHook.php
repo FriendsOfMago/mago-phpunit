@@ -6,6 +6,8 @@ namespace MagoPHPUnit\Analyzer\Mock;
 
 use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\FileAnalysisRequirement;
+use Mago\Sdk\Analyzer\Metadata\ClassLikeKind;
+use Mago\Sdk\Analyzer\Metadata\ClassLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
 use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
@@ -25,6 +27,7 @@ use MagoPHPUnit\Internal\PHPUnitFeatures;
 use MagoPHPUnit\Internal\Text\CodeMask;
 use MagoPHPUnit\Internal\Type\Types;
 
+use function array_map;
 use function implode;
 use function in_array;
 use function preg_match;
@@ -40,6 +43,11 @@ use function strtolower;
 final class MockMethodHook implements MethodCallAnalysisHook
 {
     public const CODE = 'mock-undefined-method';
+
+    /**
+     * The `Iterator` methods PHPUnit synthesizes for a direct `Traversable` double.
+     */
+    private const ITERATOR_METHODS = ['current', 'key', 'next', 'rewind', 'valid'];
 
     /**
      * Targets `method()` on any class.
@@ -197,8 +205,13 @@ final class MockMethodHook implements MethodCallAnalysisHook
 
         // An unknown class, parent or interface counts as having the method.
         // Class metadata is fetched only when needed. File text is checked only when needed.
+        $isIteratorMethod = $declared === null && in_array(strtolower($method), self::ITERATOR_METHODS, strict: true);
         foreach ($codebase->getMultipleClassLikes($classes) as $class) {
             if ($class === null || $class->hasIncompleteHierarchy()) {
+                return null;
+            }
+
+            if ($isIteratorMethod && self::isDirectTraversable($class)) {
                 return null;
             }
         }
@@ -255,6 +268,29 @@ final class MockMethodHook implements MethodCallAnalysisHook
         }
 
         return null;
+    }
+
+    /**
+     * Whether the interface is `Traversable` without implementing `IteratorAggregate`,
+     * so PHPUnit synthesizes the `Iterator` methods on its double.
+     */
+    private static function isDirectTraversable(ClassLikeMetadata $class): bool
+    {
+        if ($class->kind !== ClassLikeKind::Interface) {
+            return false;
+        }
+
+        $name = strtolower($class->name);
+        if ($name === 'iteratoraggregate') {
+            return false;
+        }
+
+        $parents = array_map(strtolower(...), $class->parentInterfaces);
+
+        return (
+            ($name === 'traversable' || in_array('traversable', $parents, strict: true))
+            && !in_array('iteratoraggregate', $parents, strict: true)
+        );
     }
 
     /**

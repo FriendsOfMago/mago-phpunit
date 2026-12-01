@@ -2,14 +2,17 @@
 
 /**
  * @file
- * Inherited methods shadowed by `@method` tags.
+ * Inherited methods shadowed by `@method` tags, and `Iterator` methods on
+ * direct `Traversable` doubles.
  */
 
 declare(strict_types=1);
 
 namespace Corpus;
 
+use IteratorAggregate;
 use PHPUnit\Framework\TestCase;
+use Traversable;
 
 class ShadowedBase
 {
@@ -85,6 +88,16 @@ class ShadowedTraitUser
     use Greets;
 }
 
+/**
+ * @extends Traversable<int, string>
+ */
+interface DirectItems extends Traversable {}
+
+/**
+ * @extends IteratorAggregate<int, string>
+ */
+interface AggregateItems extends IteratorAggregate {}
+
 final class MockMethodShadowingAndTraversableTest extends TestCase
 {
     /**
@@ -117,5 +130,37 @@ final class MockMethodShadowingAndTraversableTest extends TestCase
 
         $traitUser = $this->createMock(ShadowedTraitUser::class);
         $traitUser->method('greet');
+    }
+
+    /**
+     * PHPUnit adds the `Iterator` methods when doubling `Traversable` or an
+     * interface that extends it without `IteratorAggregate`.
+     */
+    public function testTraversable(): void
+    {
+        $direct = $this->createStub(DirectItems::class);
+        $direct->method('current');
+        $direct->method('key');
+        $direct->method('next');
+        $direct->method('rewind');
+        $direct->method('valid');
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $direct->method('missing');
+
+        $raw = $this->createStub(Traversable::class);
+        $raw->method('current');
+        $raw->method('rewind');
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $raw->method('missing');
+
+        $aggregate = $this->createStub(AggregateItems::class);
+        $aggregate->method('getIterator');
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $aggregate->method('current');
+
+        $rawAggregate = $this->createStub(IteratorAggregate::class);
+        $rawAggregate->method('getIterator');
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $rawAggregate->method('current');
     }
 }
