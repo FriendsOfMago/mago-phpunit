@@ -27,6 +27,8 @@ use function trim;
  * Types `expects()` and `method()` on the mocked half of an `X|MockObject` union.
  *
  * @internal
+ *
+ * @mago-expect lint:cyclomatic-complexity
  */
 final class MockUnionProvider implements
     MethodReturnTypeProvider,
@@ -36,8 +38,9 @@ final class MockUnionProvider implements
     private const EXPECTS = 'expects';
 
     /**
-     * The return type of `expects()` in PHPUnit 10 and 11. PHPUnit 12 and 13
-     * return other types, so mocker() looks the type up on `MockObject` first.
+     * The return type of `expects()` in PHPUnit 10, 11 and 12.0. PHPUnit 12.1
+     * and later return other types, so mocker() looks the type up on
+     * `MockObject` first.
      */
     private const INVOCATION_MOCKER = 'PHPUnit\Framework\MockObject\Builder\InvocationMocker';
 
@@ -87,11 +90,25 @@ final class MockUnionProvider implements
      */
     public function getReturnType(ReturnTypeProviderContext $context): ?Type
     {
-        if (!self::isMockCall($context->invocation, $context->codebase)) {
+        $invocation = $context->invocation;
+        if (!self::isMockCall($invocation, $context->codebase)) {
             return null;
         }
 
-        return self::mocker($context->codebase);
+        // The type gets the same parameters as the `MockObject` or `Stub` half
+        // gets from MockerTypeProvider. When the two halves get the same
+        // builder class, Mago merges them into one type and analyzes the rest
+        // of the chain once. Otherwise a closure given to
+        // `willReturnCallback()` is analyzed, and reported, twice.
+        $class = Types::names(self::mocker($context->codebase))[0] ?? self::INVOCATION_MOCKER;
+        $double = Type::namedObject(self::MOCK_OBJECT);
+        if (strtolower($invocation->name) === self::EXPECTS) {
+            return Type::namedObject($class, $double);
+        }
+
+        $literal = $invocation->getArgument(0)?->type?->getLiteralString();
+
+        return Type::namedObject($class, $double, $literal === null ? Type::string() : Type::literalString($literal));
     }
 
     /**

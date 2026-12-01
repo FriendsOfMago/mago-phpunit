@@ -106,10 +106,8 @@ final class MockReturnHook implements MethodCallAnalysisHook
             return;
         }
 
-        // A chain with `method()` before this call already has the method name.
         $method = ConfiguredMethod::of($context, $call);
         if ($method === null) {
-            MockCallOrder::check($context, $call);
             return;
         }
 

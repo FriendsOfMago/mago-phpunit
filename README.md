@@ -653,14 +653,18 @@ counterpart, and so do its bleeding-edge rules for empty data providers and inco
   parameter or typed by a `@var` tag. It also isn't checked when a variable is set to the
   `MethodProphecy` of one method or another, as in
   `$setUp = $flag ? $mailer->send('a@example.com') : $mailer->find(1);`.
-- The method name, the return values and the call order aren't checked when the result of
-  `expects()` is kept in a variable or returned by a helper first, as in
-  `$send = $mailer->expects($this->once()); $send->method('send');`. The double's type is only
-  known by following the chain back to `expects()`.
-- A `mock-call-order` problem is only found when `method()`, `will()` or a `willReturn*()` call
-  other than `willReturnReference()` comes after the failing call in the chain. So
-  `$mailer->expects($this->once())->with('a@example.com');` isn't reported, and neither is a
-  `with()` after `willReturnCallback()` without `method()`. PHPUnit fails both.
+- The method name and the return values are checked for the result of `expects()` or `method()`
+  kept in a variable, or kept in a property or an array element and read in the same method. They
+  aren't checked when the result is returned by a helper, passed as a parameter, or read from a
+  property in another method or after a call to another method of the test, since the double isn't
+  part of the declared type there. For a legacy `Foo|MockObject` double, the method name isn't
+  checked after `expects()`, and the return values are only checked in a chain that starts at the
+  double.
+- The call order is only checked in a chain that starts at `expects()` on the double, as in
+  `$double->expects($this->once())->with('a@example.com')->method('send');`. It isn't checked for a
+  builder kept in a variable or a property, or returned by a helper. PHPUnit's builder is one
+  object, so its method name can be set through another reference to it, such as a helper or a
+  closure that calls `method()` on it.
 - An `Argument::cetera()` token kept in a variable isn't recognized, so the arguments of a call
   that passes the variable are checked as if it were one argument. Mago doesn't give an extension
   the argument types at that point.

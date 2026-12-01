@@ -35,12 +35,13 @@ use function strtolower;
  *
  * @mago-expect lint:cyclomatic-complexity
  * @mago-expect lint:kan-defect
+ * @mago-expect lint:too-many-methods
  */
 final class ConfiguredMethod
 {
     /**
-     * PHPUnit's invocation builders. PHPUnit 10 and 11 return the classes,
-     * and PHPUnit 12 and later the interfaces.
+     * PHPUnit's invocation builders. PHPUnit 10, 11 and 12.0 return the
+     * `Builder\` types, and later versions the other ones.
      */
     private const BUILDERS = [
         'PHPUnit\Framework\MockObject\Builder\InvocationStubber',
@@ -55,14 +56,15 @@ final class ConfiguredMethod
      * @param Type $double The type of the double.
      * @param Type $returnType The native return type of the method, with
      *   `parent` resolved.
-     * @param Node $doubleNode The expression of the double, such as `$stub`.
+     * @param Node|null $doubleNode The expression of the double, such as
+     *   `$stub`, or null when the builder is kept in a variable.
      */
     private function __construct(
         public readonly FunctionLikeMetadata $metadata,
         public readonly string $name,
         public readonly Type $double,
         public readonly Type $returnType,
-        public readonly Node $doubleNode,
+        public readonly ?Node $doubleNode,
     ) {}
 
     /**
@@ -76,6 +78,20 @@ final class ConfiguredMethod
             $class,
             $method,
         ), self::BUILDERS);
+    }
+
+    /**
+     * Whether the class is one of PHPUnit's invocation builders.
+     */
+    public static function isBuilder(string $class): bool
+    {
+        foreach (self::BUILDERS as $builder) {
+            if (strtolower($builder) === strtolower($class)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -94,17 +110,40 @@ final class ConfiguredMethod
         while ($expression !== null) {
             $inner = CallExpression::fromExpression($context->source, $expression);
             if ($inner === null || !$inner->isMethod() || $inner->receiver === null) {
-                return null;
+                break;
             }
 
+            // The receiver of `method()` can be a builder kept in a variable, as in
+            // `$expectation->method('send')->willReturn(1);`. The double is then read from the type.
             if (strtolower($inner->getName($context->source) ?? '') === 'method') {
-                return self::method($context, $inner);
+                return self::method($context, $inner) ?? self::tagged($context, $call);
             }
 
             $expression = $inner->receiver;
         }
 
-        return null;
+        return self::tagged($context, $call);
+    }
+
+    /**
+     * The method named in the type of the call's receiver, set by
+     * MockerTypeProvider, or null.
+     *
+     * The chain doesn't start at the double here, as in
+     * `$send = $double->expects(...)->method('send'); $send->willReturn(1);`.
+     */
+    private static function tagged(NodeAnalysisContext $context, CallExpression $call): ?self
+    {
+        $receiver = $call->receiver === null ? null : $context->analysis->getExpressionType($call->receiver);
+        $tagged = MockerTypeProvider::tagged($receiver);
+        $names = Types::literalStrings($tagged[1] ?? null);
+        if ($tagged === null || $names === null || count($names) !== 1 || $names[0] === '') {
+            return null;
+        }
+
+        $classes = Doubles::classes($tagged[0]);
+
+        return $classes === [] ? null : self::configured($context, $classes, $names[0], $tagged[0], null);
     }
 
     /**
@@ -114,7 +153,7 @@ final class ConfiguredMethod
      * The `id()` and `after()` calls between `expects()` and `method()` are
      * skipped.
      */
-    public static function expects(SourceFile $source, Node $receiver): ?CallExpression
+    private static function expects(SourceFile $source, Node $receiver): ?CallExpression
     {
         $expression = $receiver;
         while (true) {
@@ -174,7 +213,22 @@ final class ConfiguredMethod
             return null;
         }
 
-        $method = self::declaring($context, $classes, $names[0]);
+        return self::configured($context, $classes, $names[0], $doubleType, $double);
+    }
+
+    /**
+     * The method of the double's classes with the name, when its return values are checked, or null.
+     *
+     * @param non-empty-list<non-empty-string> $classes
+     */
+    private static function configured(
+        NodeAnalysisContext $context,
+        array $classes,
+        string $name,
+        Type $doubleType,
+        ?Node $double,
+    ): ?self {
+        $method = self::declaring($context, $classes, $name);
         $class = $method?->identifier->class;
         $returnType = $method?->declaredReturnType?->type;
         $returnType = $returnType === null || $class === null ? null : self::withParent($context, $returnType, $class);

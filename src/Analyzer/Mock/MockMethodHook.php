@@ -11,19 +11,18 @@ use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
 use Mago\Sdk\Analyzer\MethodTarget;
 use Mago\Sdk\Analyzer\NodeAnalysisContext;
 use Mago\Sdk\Analyzer\Type;
+use Mago\Sdk\Analyzer\Type\SimpleAtomicType;
+use Mago\Sdk\Analyzer\Type\SimpleAtomicTypeKind;
 use Mago\Sdk\Analyzer\Type\Visibility;
 use Mago\Sdk\Reporting\Issue;
 use Mago\Sdk\Reporting\Level;
 use Mago\Sdk\Span;
 use Mago\Sdk\Syntax\CallExpression;
-use Mago\Sdk\Syntax\SourceFile;
 use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Internal\PHPUnitFeatures;
 use MagoPHPUnit\Internal\Text\CodeMask;
 use MagoPHPUnit\Internal\Type\Types;
-use WeakMap;
 
-use function count;
 use function implode;
 use function in_array;
 use function preg_match;
@@ -41,35 +40,11 @@ final class MockMethodHook implements MethodCallAnalysisHook
     public const CODE = 'mock-undefined-method';
 
     /**
-     * The `expects()` calls of each file, keyed by span. Each entry is the type
-     * of the double, or the pending `method()` checks for that type.
-     *
-     * In `$double->expects(...)->method()`, the receiver of `method()` is
-     * PHPUnit's invocation mocker, not the double. The same goes when `id()`
-     * or `after()` comes between the two calls, as in
-     * `$double->expects(...)->id('first')->method()`. The hook also targets
-     * `expects()`, whose receiver type is the double, so the type doesn't need
-     * a separate lookup. The two calls arrive in either order. The check runs
-     * on the second one.
-     *
-     * The worker can interleave the batches of several files, so the calls
-     * are kept per file.
-     *
-     * @var WeakMap<SourceFile, array<string, Type|list<array{list<string>, Span}>>>
-     */
-    private WeakMap $expects;
-
-    public function __construct()
-    {
-        $this->expects = new WeakMap();
-    }
-
-    /**
-     * Targets `method()` and `expects()` on any class.
+     * Targets `method()` on any class.
      */
     public function getTargets(): array
     {
-        return [MethodTarget::anyClass('method'), MethodTarget::anyClass('expects')];
+        return [MethodTarget::anyClass('method')];
     }
 
     /**
@@ -101,65 +76,13 @@ final class MockMethodHook implements MethodCallAnalysisHook
         }
 
         $call = CallExpression::fromNode($context->source, $context->node);
-        if (strtolower($call->getName($context->source) ?? '') === 'expects') {
-            $this->expected($context, $receiver);
-            return;
-        }
-
         $names = Types::literalStrings($context->argumentTypes[0] ?? null);
         $argument = $call->arguments[0] ?? null;
         $span = $argument === null ? $context->node->span : $argument->value->span;
-        $receiverNames = Types::names($receiver);
-        if ($receiverNames === [] || $receiverNames !== Types::names(MockUnionProvider::mocker($context->codebase))) {
-            if ($names !== null) {
-                self::check($context, self::mocked($receiver), $names, $span);
-            }
-
-            return;
-        }
-
-        // A chain with other calls than `id()` and `after()` before `method()` may call one that needs the method name.
-        $inner = $call->receiver === null ? null : ConfiguredMethod::expects($context->source, $call->receiver);
-        if ($inner === null) {
-            MockCallOrder::check($context, $call);
-            return;
-        }
-
-        if ($names === null) {
-            return;
-        }
-
-        $calls = $this->expects[$context->source] ?? [];
-        $key = $inner->node->span->start . ':' . $inner->node->span->end;
-        $double = $calls[$key] ?? [];
-        if ($double instanceof Type) {
-            self::check($context, self::mocked($double), $names, $span);
-            return;
-        }
-
-        $double[] = [$names, $span];
-        $calls[$key] = $double;
-        $this->expects[$context->source] = $calls;
-    }
-
-    /**
-     * Keeps the type of the double that an `expects()` call is made on, and
-     * runs the pending `method()` checks for it.
-     */
-    private function expected(NodeAnalysisContext $context, Type $double): void
-    {
-        $calls = $this->expects[$context->source] ?? [];
-        $key = $context->node->span->start . ':' . $context->node->span->end;
-        $waiting = $calls[$key] ?? [];
-        $calls[$key] = $double;
-        $this->expects[$context->source] = $calls;
-        if ($waiting instanceof Type) {
-            return;
-        }
-
-        $classes = self::mocked($double);
-        foreach ($waiting as [$names, $span]) {
-            self::check($context, $classes, $names, $span);
+        // On a builder, the double is read from the type set by MockerTypeProvider, also when the builder is
+        // kept in a variable. A builder without the double in its type, such as one from a helper, isn't checked.
+        if ($names !== null) {
+            self::check($context, self::mocked(MockerTypeProvider::tagged($receiver)[0] ?? $receiver), $names, $span);
         }
     }
 
@@ -196,11 +119,19 @@ final class MockMethodHook implements MethodCallAnalysisHook
      * The non-PHPUnit classes of a type that is one double, such as
      * `MockObject&Foo`, or null for any other type.
      *
+     * A `null` member isn't counted, so a nullable double is checked too,
+     * with `?->method()` or `->method()`.
+     *
      * @return non-empty-list<string>|null
      */
-    private static function mocked(?Type $type): ?array
+    private static function mocked(Type $type): ?array
     {
-        if ($type === null || count($type->atomicTypes) !== 1) {
+        $members = 0;
+        foreach ($type->atomicTypes as $atomic) {
+            $members += $atomic instanceof SimpleAtomicType && $atomic->kind === SimpleAtomicTypeKind::Null ? 0 : 1;
+        }
+
+        if ($members !== 1) {
             return null;
         }
 

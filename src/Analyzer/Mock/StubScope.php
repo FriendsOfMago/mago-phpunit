@@ -118,9 +118,14 @@ final class StubScope
      */
     public function isDoubleExact(): bool
     {
+        $node = $this->method->doubleNode;
+        if ($node === null) {
+            return false;
+        }
+
         $root = new self($this->context, $this->context->source, $this->method);
 
-        return $root->isExact($this->method->doubleNode, $this->method->double);
+        return $root->isExact($node, $this->method->double);
     }
 
     /**

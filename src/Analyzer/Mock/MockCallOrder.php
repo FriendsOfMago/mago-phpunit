@@ -4,17 +4,18 @@ declare(strict_types=1);
 
 namespace MagoPHPUnit\Analyzer\Mock;
 
+use Mago\Sdk\Analyzer\FileAnalysisRequirement;
+use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
 use Mago\Sdk\Analyzer\NodeAnalysisContext;
 use Mago\Sdk\Analyzer\Type;
 use Mago\Sdk\Reporting\Level;
 use Mago\Sdk\Syntax\CallExpression;
 use Mago\Sdk\Syntax\NodeKind;
-use Mago\Sdk\Syntax\SourceFile;
 use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Internal\Type\Types;
-use WeakMap;
 
 use function array_key_exists;
+use function in_array;
 use function strtolower;
 
 /**
@@ -28,20 +29,33 @@ use function strtolower;
  * calls, such as `will()`, `willReturnCallback()` or `id()`, work before
  * `method()`.
  *
- * The check runs from MockMethodHook on `method()`, and from MockReturnHook
- * on `will()` and the `willReturn*()` calls other than
- * `willReturnReference()`. So a failing call is only found when one of
- * these comes after it in the chain. Neither hook gets
- * `$double->expects(...)->with(1)` or
- * `$double->expects(...)->willReturnCallback($callback)->with(1)`.
+ * Only a chain that starts at `expects()` on a double is checked. PHPUnit's
+ * builder is one object, so the method name of a builder kept in a variable
+ * or a property, or returned by a helper, can be set through another
+ * reference to it.
  *
  * @internal
  *
  * @mago-expect lint:cyclomatic-complexity
  */
-final class MockCallOrder
+final class MockCallOrder implements MethodCallAnalysisHook
 {
     public const CODE = 'mock-call-order';
+
+    /**
+     * PHPUnit's mock interface.
+     */
+    private const MOCK_OBJECT = 'PHPUnit\Framework\MockObject\MockObject';
+
+    /**
+     * PHPUnit's stub interface.
+     */
+    private const STUB = 'PHPUnit\Framework\MockObject\Stub';
+
+    /**
+     * The nodes that only hold the expression below them.
+     */
+    private const WRAPPERS = [NodeKind::Expression, NodeKind::Parenthesized];
 
     /**
      * The calls that fail before `method()`, lowercased, with the name written in messages.
@@ -60,63 +74,53 @@ final class MockCallOrder
     ];
 
     /**
-     * PHPUnit's mock interface.
+     * Targets the calls that need the method name, on PHPUnit's invocation builders.
      */
-    private const MOCK_OBJECT = 'PHPUnit\Framework\MockObject\MockObject';
+    public function getTargets(): array
+    {
+        $targets = [];
+        foreach (self::NEEDS_METHOD as $name) {
+            $targets = [...$targets, ...ConfiguredMethod::targets($name)];
+        }
+
+        return $targets;
+    }
 
     /**
-     * PHPUnit's stub interface.
+     * Asks for the call's subtree and the file's text.
+     *
+     * The types are asked for only when the chain starts at `expects()`
+     * and doesn't have `method()` before the call.
      */
-    private const STUB = 'PHPUnit\Framework\MockObject\Stub';
+    public function getRequirements(): array
+    {
+        return [FileAnalysisRequirement::TargetSubtree, FileAnalysisRequirement::SourceText];
+    }
 
     /**
-     * The spans reported in each file.
+     * Reports the call when its chain starts at `expects()` on a double and doesn't have `method()` before it.
      *
-     * A chain such as `expects(...)->willReturn(1)->method('total')` is seen
-     * by both hooks. The two hooks run in the same worker for a file.
-     *
-     * @var WeakMap<SourceFile, array<string, true>>|null
+     * PHPUnit stops at the first such call, so a call made after another
+     * one in the same chain isn't reported.
      */
-    private static ?WeakMap $reported = null;
-
-    private function __construct() {}
-
-    /**
-     * Reports the first call in the chain that needs the method name, when the chain starts at `expects()` and `method()` doesn't come before it.
-     *
-     * The chain is followed back from the given call, which can be that
-     * call itself. PHPUnit stops at the first such call, so only that one is
-     * reported.
-     */
-    public static function check(NodeAnalysisContext $context, CallExpression $call): void
+    public function analyze(NodeAnalysisContext $context): void
     {
         $source = $context->source;
-        $first = self::first($source, $call);
-        if ($first === null) {
+        $call = CallExpression::fromNode($source, $context->node);
+        $name = self::NEEDS_METHOD[strtolower($call->getName($source) ?? '')] ?? null;
+        $expects = $name === null ? null : self::expects($context, $call);
+        if ($expects?->receiver === null || $call->receiver === null) {
             return;
         }
 
-        // A helper of another class can be named `expects()` and return a mocker that already has the method name.
-        [$failing, $name, $expects] = $first;
-        $double = $expects->receiver === null ? null : $context->analysis->getExpressionType($expects->receiver);
-        if (!self::isDouble($context, $double)) {
+        [$builder, $double] = $context->analysis->getMultipleExpressionTypes([$call->receiver, $expects->receiver]);
+        $tagged = MockerTypeProvider::tagged($builder);
+        if ($tagged === null || $tagged[1] !== null || $double === null || !self::isDouble($context, $double)) {
             return;
         }
 
-        $selector = $failing->member === null ? null : $source->getChildren($failing->member)[0] ?? null;
-        $where = $selector?->kind === NodeKind::LocalIdentifier ? $selector->span : $failing->node->span;
-        $map = self::$reported ?? new WeakMap();
-        self::$reported = $map;
-
-        /** @var array<string, true> $reported */
-        $reported = $map[$source] ?? [];
-        $key = "{$where->start}:{$where->end}";
-        if (array_key_exists($key, $reported)) {
-            return;
-        }
-
-        $reported[$key] = true;
-        $map[$source] = $reported;
+        $selector = $call->member === null ? null : $source->getChildren($call->member)[0] ?? null;
+        $where = $selector?->kind === NodeKind::LocalIdentifier ? $selector->span : $context->node->span;
         Reporter::report(
             $context,
             Level::Error,
@@ -130,18 +134,56 @@ final class MockCallOrder
     }
 
     /**
-     * Whether the type names PHPUnit's `MockObject` or `Stub`, or a class or interface that extends one of them.
+     * The `expects()` call that starts the chain of the call, or null.
      *
-     * The names are checked first. They cover an intersection such as
-     * `MockObject&Foo` and a legacy union such as `Foo|MockObject` without
-     * a query.
+     * The result is null when `method()` or another call that needs the
+     * method name comes before the call. It's also null when the chain
+     * starts at anything other than a method call named `expects()`, such as
+     * a variable, a property or a helper call.
      */
-    private static function isDouble(NodeAnalysisContext $context, ?Type $type): bool
+    private static function expects(NodeAnalysisContext $context, CallExpression $call): ?CallExpression
     {
-        if ($type === null) {
-            return false;
+        $source = $context->source;
+        $expression = $call->receiver;
+        while ($expression !== null) {
+            // A parenthesized call, as in `($double->expects($this->once()))->with(1)`, is part of the chain.
+            $first = $source->getChildren($expression)[0] ?? null;
+            while ($first !== null && in_array($expression->kind, self::WRAPPERS, strict: true)) {
+                $expression = $first;
+                $first = $source->getChildren($expression)[0] ?? null;
+            }
+
+            $inner = CallExpression::fromExpression($source, $expression);
+            if ($inner === null || !$inner->isMethod()) {
+                return null;
+            }
+
+            $name = strtolower($inner->getName($source) ?? '');
+            if ($name === 'expects') {
+                return $inner;
+            }
+
+            if ($name === 'method' || array_key_exists($name, self::NEEDS_METHOD)) {
+                return null;
+            }
+
+            $expression = $inner->receiver;
         }
 
+        return null;
+    }
+
+    /**
+     * Whether the type names PHPUnit's `MockObject` or `Stub`, or a class or interface that extends one of them.
+     *
+     * `expects()` on a value typed `Foo` alone also gets a builder from
+     * MockUnionProvider. That call is reported by PlainMockCallHook, so it's
+     * skipped here. The names are checked first, so an intersection such as
+     * `MockObject&Foo` and a legacy union such as `Foo|MockObject` don't
+     * need a query.
+     */
+    private static function isDouble(NodeAnalysisContext $context, Type $type): bool
+    {
         foreach (Types::names($type) as $class) {
             if (Doubles::isDoubleName($class)) {
                 return true;
@@ -152,41 +194,5 @@ final class MockCallOrder
             Type::namedObject(self::MOCK_OBJECT),
             Type::namedObject(self::STUB),
         ));
-    }
-
-    /**
-     * The call closest to `expects()` that needs the method name, with its name as written in messages and the `expects()` call, or null.
-     *
-     * Null when the chain doesn't start at `expects()`, when `method()`
-     * comes first, or when none of the calls needs the method name.
-     *
-     * @return array{CallExpression, string, CallExpression}|null
-     */
-    private static function first(SourceFile $source, CallExpression $call): ?array
-    {
-        $name = self::NEEDS_METHOD[strtolower($call->getName($source) ?? '')] ?? null;
-        $first = $name === null ? null : [$call, $name];
-        $expression = $call->receiver;
-        while ($expression !== null) {
-            $inner = CallExpression::fromExpression($source, $expression);
-            if ($inner === null || !$inner->isMethod() || $inner->receiver === null) {
-                return null;
-            }
-
-            $innerName = strtolower($inner->getName($source) ?? '');
-            if ($innerName === 'expects') {
-                return $first === null ? null : [$first[0], $first[1], $inner];
-            }
-
-            if ($innerName === 'method') {
-                return null;
-            }
-
-            $needs = self::NEEDS_METHOD[$innerName] ?? null;
-            $first = $needs === null ? $first : [$inner, $needs];
-            $expression = $inner->receiver;
-        }
-
-        return null;
     }
 }

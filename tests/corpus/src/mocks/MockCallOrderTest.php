@@ -30,6 +30,8 @@ final class MockCallOrderTest extends TestCase
 
     private static MockObject&Accounts $shared;
 
+    private (MockObject&Accounts)|null $missing = null;
+
     protected function setUp(): void
     {
         $this->accounts = $this->createMock(Accounts::class);
@@ -39,6 +41,8 @@ final class MockCallOrderTest extends TestCase
 
     /**
      * The double can come from a property, a legacy union, a static property, a call, or a type that extends `MockObject`.
+     *
+     * The double can also be read with `?->`.
      */
     public function testReceivers(AccountsMock $own): void
     {
@@ -52,6 +56,8 @@ final class MockCallOrderTest extends TestCase
         $this->createMock(Accounts::class)->expects($this->once())->willReturn(1);
         // @mago-expect analysis:phpunit/mock-call-order
         $own->expects($this->once())->with()->method('total');
+        // @mago-expect analysis:phpunit/mock-call-order
+        $this->missing?->expects($this->once())->with()->method('total');
     }
 
     public function testWithBeforeMethod(): void
@@ -107,6 +113,12 @@ final class MockCallOrderTest extends TestCase
         $mock = $this->createMock(Accounts::class);
         // @mago-expect analysis:phpunit/mock-call-order(1)
         $mock->expects($this->once())->with()->willReturn(1)->method('total');
+        // @mago-expect analysis:phpunit/mock-call-order(1)
+        $mock
+            ->expects($this->once())
+            ->with()
+            ->willReturnCallback(static fn(): int => 1)
+            ->willReturn(1);
     }
 
     /**

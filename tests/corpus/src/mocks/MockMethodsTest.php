@@ -22,6 +22,18 @@ final class MockMethodsTest extends TestCase
         // @mago-expect analysis:phpunit/mock-undefined-method
         $mock->expects($this->once())->method('notOnThing');
         $mock->expects($this->once())->method('onlyOnThing');
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $this->maybe()?->expects($this->once())->method('notOnThing');
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $this->maybe()?->method('notOnThing');
+    }
+
+    /**
+     * Returns a mock, or null.
+     */
+    private function maybe(): (\PHPUnit\Framework\MockObject\MockObject&Thing)|null
+    {
+        return $this->createMock(Thing::class);
     }
 
     public function testStub(): void

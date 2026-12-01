@@ -207,3 +207,38 @@ final class MockUnionsTest extends TestCase
         $this->stub->expects($this->once());
     }
 }
+
+// Corpus: PHPUnit 12 only.
+/**
+ * Configures a stub documented as a union with the stub interface.
+ */
+final class StubUnionCallbackTest extends TestCase
+{
+    /**
+     * A stub, documented as a union.
+     *
+     * @var \Corpus\Thing|\PHPUnit\Framework\MockObject\Stub
+     */
+    protected $stub;
+
+    /**
+     * Builds the stub.
+     */
+    protected function setUp(): void
+    {
+        $this->stub = $this->createStub(Thing::class);
+    }
+
+    /**
+     * On PHPUnit 12.1 to 12.5, both halves of the union get the same builder, so the closure is analyzed once.
+     */
+    public function testCallbackAnalyzedOnce(): void
+    {
+        $this->stub
+            ->method('onlyOnThing')
+            ->willReturnCallback(static function (): void {
+                // @mago-expect analysis:non-existent-function(1)
+                corpus_missing_function();
+            });
+    }
+}

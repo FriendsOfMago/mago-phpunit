@@ -51,8 +51,9 @@ final class PlainMockCallHook implements MethodCallAnalysisHook
      */
     public function getRequirements(): array
     {
-        // The subtree and the text of the same calls are also asked for by
-        // MockMethodHook. Mago sends them once for both hooks.
+        // For the `method` instance, the subtree and the text of the same
+        // calls are also asked for by MockMethodHook. Mago sends them once
+        // for both hooks.
         return [
             FileAnalysisRequirement::ReceiverType,
             FileAnalysisRequirement::TargetExpressionTypes,
