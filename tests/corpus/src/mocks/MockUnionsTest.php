@@ -13,6 +13,22 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 /**
+ * Stand-in for an external mocking library's expectation builder.
+ */
+interface ThirdPartyExpectation
+{
+    public function andReturn(mixed $value): void;
+}
+
+/**
+ * Stand-in for an external mocking library whose `expects()` takes a method name.
+ */
+interface ThirdPartyExpects
+{
+    public function expects(string $method): ThirdPartyExpectation;
+}
+
+/**
  * Configures doubles documented with union types, as in older tests.
  */
 final class MockUnionsTest extends TestCase
@@ -107,21 +123,57 @@ final class MockUnionsTest extends TestCase
     }
 
     /**
-     * A wrong argument to `expects()` on a union is reported once, by Mago, against `MockObject::expects()`.
+     * A wrong object argument to `expects()` on a union is reported once, by
+     * Mago, against `MockObject::expects()`. The rest of the chain keeps its
+     * type, so `method()` isn't reported. A quoted method name is reported
+     * twice: `invalid-argument` against `MockObject::expects()` and
+     * `non-existent-method` on `Thing`.
      */
     public function testUnionWrongInvocationRule(): void
     {
         // @mago-expect analysis:invalid-argument(1)
+        $this->thing->expects(new \stdClass())->method('onlyOnThing');
+        // @mago-expect analysis:invalid-argument(1)
+        // @mago-expect analysis:non-existent-method(1)
         $this->thing->expects('onlyOnThing');
     }
 
     /**
-     * A wrong argument to `expects()` on a plain type isn't reported apart from the call.
+     * On a plain type, `expects()` with a quoted method name is reported by
+     * Mago as `non-existent-method`. With any other single positional
+     * argument, the call is reported as `mock-call-on-plain-type`.
      */
-    public function testPlainWrongInvocationRule(): void
-    {
-        // @mago-expect analysis:phpunit/mock-call-on-plain-type(1)
-        $this->plain->expects('onlyOnThing');
+    public function testPlainExpectsArgumentGuard(
+        \PHPUnit\Framework\MockObject\Rule\InvocationOrder $matcher,
+        mixed $mixedMatcher,
+        object $objectMatcher,
+    ): void {
+        // @mago-expect analysis:phpunit/mock-call-on-plain-type
+        $this->plain->expects($matcher);
+        // @mago-expect analysis:phpunit/mock-call-on-plain-type
+        $this->plain->expects($mixedMatcher);
+        // @mago-expect analysis:phpunit/mock-call-on-plain-type
+        $this->plain->expects($objectMatcher);
+        // @mago-expect analysis:phpunit/mock-call-on-plain-type
+        $this->plain->expects(new \stdClass());
+
+        // @mago-expect analysis:non-existent-method
+        $this->plain->expects('store');
+    }
+
+    /**
+     * `expects('method')` from another mocking library isn't typed as a
+     * PHPUnit expectation. On a union with a class that doesn't declare
+     * `expects()`, Mago reports the missing method.
+     */
+    public function testThirdPartyExpectsWithMethodName(
+        ThirdPartyExpects $thirdParty,
+        Thing|ThirdPartyExpects $unionThirdParty,
+    ): void {
+        $thirdParty->expects('store')->andReturn(1);
+
+        // @mago-expect analysis:non-existent-method
+        $unionThirdParty->expects('store');
     }
 
     /**
