@@ -12,6 +12,7 @@ use Mago\Sdk\Analyzer\NodeAnalysisContext;
 use ReflectionClass;
 
 use function array_filter;
+use function array_key_exists;
 use function class_exists;
 use function in_array;
 use function interface_exists;
@@ -97,11 +98,10 @@ final class ReflectedMethods
     }
 
     /**
-     * The nearest real declared method behind an `@method` tag on the class's
-     * traits, parent chain or parent interfaces, or null.
+     * The nearest real method behind an `@method` tag, from the class's traits, parents or parent interfaces, or null.
      *
-     * Traits and parents are walked nearest-first so a `final` or non-public
-     * override on a nearer parent isn't bypassed by an ancestor's method.
+     * Each level's traits come before its parent. A final or non-public method on a nearer parent wins over an
+     * ancestor's method.
      */
     public static function inherited(Codebase $codebase, string $class, string $method): ?FunctionLikeMetadata
     {
@@ -111,7 +111,9 @@ final class ReflectedMethods
         }
 
         $current = $metadata;
-        while ($current !== null) {
+        $seen = [];
+        while ($current !== null && !array_key_exists(strtolower($current->name), $seen)) {
+            $seen[strtolower($current->name)] = true;
             foreach ($current->usedTraits as $trait) {
                 $found = $codebase->getDeclaringMethod($trait, $method);
                 if (self::isReal($found)) {

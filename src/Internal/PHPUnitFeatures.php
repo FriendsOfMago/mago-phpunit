@@ -185,10 +185,12 @@ final class PHPUnitFeatures
     }
 
     /**
-     * Which other-hook rule PHPUnit applies when only one hook is declared on
-     * a property: `'all'` on PHPUnit 13.3 and later (`HookedProperty::$finalGetHook`),
-     * `'backed'` on PHPUnit 12.5.15+, 13.1 and 13.2 (`HookedProperty::$virtual`),
-     * or `'none'` on earlier versions such as PHPUnit 11.5 and 13.0.
+     * When PHPUnit generates the hook that's missing from a property.
+     *
+     * - `'all'`: on every property. PHPUnit 13.3 and later have `HookedProperty::$finalGetHook`.
+     * - `'backed'`: on a backed property. PHPUnit 12.5.15 and later 12.5 releases, 13.0.6, 13.1
+     *   and 13.2 have `HookedProperty::$virtual`.
+     * - `'none'`: never. This covers PHPUnit 11.5, 12.0 to 12.5.14, and 13.0.0 to 13.0.5.
      *
      * @return 'all'|'backed'|'none'
      */

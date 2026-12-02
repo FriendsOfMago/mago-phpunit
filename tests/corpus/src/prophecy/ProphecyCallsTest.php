@@ -135,13 +135,19 @@ final class ProphecyCallsTest extends TestCase
     }
 
     /**
-     * A double of an iterator aggregate doesn't get iterator methods.
+     * A double of an iterator aggregate doesn't get iterator methods, even
+     * when another of its interfaces is only traversable.
      */
     public function testIteratorAggregate(): void
     {
         $aggregate = $this->prophesize(ThingAggregateInterface::class);
         // @mago-expect analysis:non-documented-method
         $aggregate->current();
+
+        $list = $this->prophesize(ThingListInterface::class)->willImplement(\IteratorAggregate::class);
+        $list->getIterator();
+        // @mago-expect analysis:non-documented-method
+        $list->current();
     }
 
     /**

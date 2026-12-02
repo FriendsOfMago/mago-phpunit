@@ -62,15 +62,15 @@ final class ProphesizedMethod
         // The double extends the class and implements the interfaces. The
         // class's method is the one called, so it's looked up first, such as
         // after `willExtend()` on a prophecy of an interface.
+        $classes = array_values(array_filter(
+            $classes,
+            static fn(string $class): bool => strtolower($class) !== 'object',
+        ));
         $classes = [
             ...array_filter($classes, static fn(string $class): bool => !$codebase->interfaceExists($class)),
             ...array_filter($classes, $codebase->interfaceExists(...)),
         ];
         foreach ($classes as $class) {
-            if (strtolower($class) === 'object') {
-                continue;
-            }
-
             $method = $codebase->getDeclaringMethod($class, $name);
             if ($method !== null) {
                 return $method;
@@ -80,14 +80,12 @@ final class ProphesizedMethod
         // A double of an interface that is `Traversable` but neither an
         // `Iterator` nor an `IteratorAggregate` also has the `Iterator`
         // methods. They're added by Prophecy's `TraversablePatch`.
-        if (TraversableDouble::isIteratorMethod($name)) {
-            $names = array_values(array_filter(
-                $classes,
-                static fn(string $class): bool => strtolower($class) !== 'object',
-            ));
-            if ($names !== [] && TraversableDouble::addsIterator($codebase->getMultipleClassLikes($names))) {
-                return $codebase->getDeclaringMethod('Iterator', $name);
-            }
+        if (
+            $classes !== []
+            && TraversableDouble::isIteratorMethod($name)
+            && TraversableDouble::addsIterator($codebase->getMultipleClassLikes($classes))
+        ) {
+            return $codebase->getDeclaringMethod('Iterator', $name);
         }
 
         return null;

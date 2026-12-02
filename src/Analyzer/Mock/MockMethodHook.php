@@ -148,8 +148,9 @@ final class MockMethodHook implements MethodCallAnalysisHook
      */
     private static function problem(NodeAnalysisContext $context, array $classes, string $method): ?string
     {
-        if (PropertyHookCheck::matches($method) && PHPUnitFeatures::doublesPropertyHooks($context->codebase)) {
-            return PropertyHookCheck::problem($context, $classes, $method);
+        $hook = PropertyHookCheck::parse($method);
+        if ($hook !== null && PHPUnitFeatures::doublesPropertyHooks($context->codebase)) {
+            return PropertyHookCheck::problem($context, $classes, ...$hook);
         }
 
         // PHPUnit doubles public and abstract methods. Final methods, constructors and destructors
@@ -168,7 +169,7 @@ final class MockMethodHook implements MethodCallAnalysisHook
                 continue;
             }
 
-            // A subclass `@method` tag can narrow a real inherited method without hiding it from PHPUnit.
+            // PHPUnit still doubles a real inherited method when a subclass has an `@method` tag for it.
             if ($metadata->flags->contains(MetadataFlags::MAGIC_METHOD)) {
                 $metadata = ReflectedMethods::inherited($codebase, $classes[$index], $method);
                 if ($metadata === null) {

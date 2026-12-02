@@ -57,9 +57,114 @@ class HookedRecord
 
 class HookedRecordChild extends HookedRecord {}
 
+class BackingParent
+{
+    public string $over = 'a';
+
+    private string $hiddenOver = 'a';
+
+    public function hiddenOver(): string
+    {
+        return $this->hiddenOver;
+    }
+}
+
+class BackingChild extends BackingParent
+{
+    public string $over {
+        get => 'x';
+    }
+
+    public string $hiddenOver {
+        get => 'x';
+    }
+}
+
+class InheritedHooksParent
+{
+    public string $both = 'a' {
+        get => $this->both;
+        set => $value;
+    }
+
+    public string $virtualBoth {
+        get => 'v';
+        set {}
+    }
+
+    public string $getOnly = 'a' {
+        get => $this->getOnly;
+    }
+}
+
+class InheritedHooksChild extends InheritedHooksParent
+{
+    public string $both {
+        get => 'x';
+    }
+
+    public string $virtualBoth {
+        get => 'x';
+    }
+
+    public string $getOnly = 'b' {
+        set => $value;
+    }
+}
+
+class InheritedHooksPlain extends InheritedHooksParent
+{
+    public string $getOnly = 'b';
+    public string $virtualBoth = 'z';
+}
+
+class InheritedFinalParent
+{
+    public string $finalGet = 'a' {
+        final get => $this->finalGet;
+        set => $value;
+    }
+}
+
+class InheritedFinalChild extends InheritedFinalParent
+{
+    public string $finalGet = 'b' {
+        set => $value;
+    }
+}
+
 interface HookedContract
 {
     public string $title { get; }
+}
+
+interface HookedContractChild extends HookedContract
+{
+    public string $title { set; }
+}
+
+abstract class HookedContractAbstract implements HookedContractChild {}
+
+class HookedContractPlain implements HookedContract
+{
+    public string $title = 'a';
+}
+
+abstract class AbstractHooksParent
+{
+    abstract public string $both { get; set; }
+}
+
+class AbstractHooksPlain extends AbstractHooksParent
+{
+    public string $both = 'a';
+}
+
+class AbstractHooksGetOnly extends AbstractHooksParent
+{
+    public string $both = 'a' {
+        get => $this->both;
+    }
 }
 
 // Corpus: PHPUnit 10 and earlier.
@@ -101,15 +206,54 @@ final class MockPropertyHooksTest extends TestCase
         // @mago-expect analysis:phpunit/mock-undefined-method
         $stub->method('$plain::get');
         // @mago-expect analysis:phpunit/mock-undefined-method
+        $stub->method('$PLAIN::get');
+        // @mago-expect analysis:phpunit/mock-undefined-method
         $stub->method('$missing::get');
 
         $child = $this->createStub(HookedRecordChild::class);
         $child->method('$both::get');
+        $child->method('$BOTH::get');
+        $child->method('$Both::SET');
 
         $contract = $this->createStub(HookedContract::class);
         $contract->method('$title::get');
+        $contract->method('$TITLE::get');
         // @mago-expect analysis:phpunit/mock-undefined-method
         $contract->method('$missing::get');
+    }
+
+    public function testInheritedHooks(): void
+    {
+        $child = $this->createStub(InheritedHooksChild::class);
+        $child->method('$both::set');
+        $child->method('$virtualBoth::set');
+        $child->method('$getOnly::get');
+
+        $plain = $this->createStub(InheritedHooksPlain::class);
+        $plain->method('$getOnly::get');
+        $plain->method('$virtualBoth::get');
+        $plain->method('$virtualBoth::set');
+
+        $contract = $this->createStub(HookedContractChild::class);
+        $contract->method('$title::get');
+        $contract->method('$title::set');
+
+        $abstractContract = $this->createStub(HookedContractAbstract::class);
+        $abstractContract->method('$title::get');
+        $abstractContract->method('$title::set');
+
+        $plainContract = $this->createStub(HookedContractPlain::class);
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $plainContract->method('$title::get');
+
+        $abstractPlain = $this->createStub(AbstractHooksPlain::class);
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $abstractPlain->method('$both::get');
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $abstractPlain->method('$both::set');
+
+        $abstractGetOnly = $this->createStub(AbstractHooksGetOnly::class);
+        $abstractGetOnly->method('$both::get');
     }
 }
 
@@ -131,6 +275,20 @@ final class MockPropertyHooksDeclaredOnlyTest extends TestCase
         $contract = $this->createStub(HookedContract::class);
         // @mago-expect analysis:phpunit/mock-undefined-method
         $contract->method('$title::set');
+
+        $override = $this->createStub(BackingChild::class);
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $override->method('$over::set');
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $override->method('$hiddenOver::set');
+
+        $plain = $this->createStub(InheritedHooksPlain::class);
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $plain->method('$getOnly::set');
+
+        $abstractGetOnly = $this->createStub(AbstractHooksGetOnly::class);
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $abstractGetOnly->method('$both::set');
     }
 }
 
@@ -142,6 +300,15 @@ final class MockPropertyHooksBackedOtherHookTest extends TestCase
         $stub = $this->createStub(HookedRecord::class);
         $stub->method('$backedGetOnly::set');
         $stub->method('$backedSetOnly::get');
+
+        $override = $this->createStub(BackingChild::class);
+        $override->method('$over::set');
+
+        $plain = $this->createStub(InheritedHooksPlain::class);
+        $plain->method('$getOnly::set');
+
+        $abstractGetOnly = $this->createStub(AbstractHooksGetOnly::class);
+        $abstractGetOnly->method('$both::set');
     }
 }
 
@@ -159,6 +326,10 @@ final class MockPropertyHooksVirtualRejectedTest extends TestCase
         $contract = $this->createStub(HookedContract::class);
         // @mago-expect analysis:phpunit/mock-undefined-method
         $contract->method('$title::set');
+
+        $override = $this->createStub(BackingChild::class);
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $override->method('$hiddenOver::set');
     }
 }
 
@@ -173,5 +344,12 @@ final class MockPropertyHooksVirtualGeneratedTest extends TestCase
 
         $contract = $this->createStub(HookedContract::class);
         $contract->method('$title::set');
+
+        $override = $this->createStub(BackingChild::class);
+        $override->method('$hiddenOver::set');
+
+        $finalChild = $this->createStub(InheritedFinalChild::class);
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $finalChild->method('$finalGet::get');
     }
 }

@@ -19,6 +19,7 @@ final class MockDoubledPropertiesTest extends TestCase
         $stub = $this->getStubBuilder(HookedRecord::class)->doubleProperties(['plain'])->getStub();
         $stub->method('$plain::get');
         $stub->method('$plain::set');
+        $stub->method('$PLAIN::get');
         // @mago-expect analysis:phpunit/mock-undefined-method
         $stub->method('$sealedProp::get');
         // @mago-expect analysis:phpunit/mock-undefined-method

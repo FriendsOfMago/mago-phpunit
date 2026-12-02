@@ -12,24 +12,21 @@ use function in_array;
 use function strtolower;
 
 /**
- * Checks whether a double of `Traversable` types gets `Iterator` methods
- * synthesized by PHPUnit or Prophecy.
+ * Checks whether PHPUnit and Prophecy add the `Iterator` methods to a double.
  *
  * @internal
  */
 final class TraversableDouble
 {
     /**
-     * The `Iterator` methods added when doubling a `Traversable` interface
-     * without `IteratorAggregate`.
+     * The `Iterator` methods, by lowercased name.
      */
     private const ITERATOR_METHODS = ['current', 'key', 'next', 'rewind', 'valid'];
 
     private function __construct() {}
 
     /**
-     * Whether the name is one of the `Iterator` methods synthesized for a
-     * `Traversable` double.
+     * Whether the name is one of the `Iterator` methods.
      */
     public static function isIteratorMethod(string $method): bool
     {
@@ -37,9 +34,9 @@ final class TraversableDouble
     }
 
     /**
-     * Whether a double of all the given classes together is `Traversable`
-     * without implementing `IteratorAggregate`, so PHPUnit or Prophecy adds
-     * the `Iterator` methods.
+     * Whether PHPUnit and Prophecy add the `Iterator` methods to a double of all the classes together.
+     *
+     * They do when one of the classes is a `Traversable` interface and none of them is an `IteratorAggregate`.
      *
      * @param list<ClassLikeMetadata|null> $classes
      */
