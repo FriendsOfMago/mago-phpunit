@@ -55,7 +55,7 @@ final class UseSpecificAssertionsRule implements Rule
             . 'gets a clearer message.',
             Level::Warning,
             defaultEnabled: true,
-            targets: [NodeKind::Method],
+            targets: [NodeKind::Class_, NodeKind::Trait],
         );
     }
 

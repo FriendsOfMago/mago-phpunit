@@ -15,14 +15,17 @@ use function stripos;
 use function strtolower;
 
 /**
- * Finds the assertion calls of a method once for all the rules that ask.
+ * Finds the assertion calls and direct methods of a class-like once for all the rules that ask.
  *
  * Mago sends a whole file in one request. The worker runs every active rule
- * on a method before it moves to the next node, and passes the same file
- * and node objects to each rule. So the answers for the last file and the
- * last method are kept, and the rules share them.
+ * on a class or trait before it moves to the next node, and passes the same
+ * file and node objects to each rule. So the file's pre-scans and the answers
+ * per class-like and method are kept for the last file, and the rules share them.
  *
  * @internal
+ *
+ * @mago-expect lint:cyclomatic-complexity
+ * @mago-expect lint:kan-defect
  */
 final class MethodScan
 {
@@ -49,7 +52,13 @@ final class MethodScan
     private bool $tests = false;
 
     /**
-     * The name mentions of the last file, or null before a method is searched.
+     * Whether the last file has the text `extends`, which every non-trait
+     * test case needs on its class declaration.
+     */
+    private bool $extends = false;
+
+    /**
+     * The name mentions of the last file, or null before a class-like is searched.
      */
     private ?NameMentions $mentions = null;
 
@@ -59,22 +68,25 @@ final class MethodScan
     private ?CallIndex $index = null;
 
     /**
-     * The last method.
-     */
-    private ?Node $method = null;
-
-    /**
-     * Whether the last method is a test, or null before it's checked.
-     */
-    private ?bool $test = null;
-
-    /**
-     * The assertion and helper calls of the last method, or null before
-     * its calls are looked up.
+     * The direct methods of each checked class-like of the last file when it can be a test case, keyed by node id.
      *
-     * @var list<AssertionCall>|null
+     * @var array<int, list<Node>>
      */
-    private ?array $calls = null;
+    private array $methodsByClass = [];
+
+    /**
+     * Whether each checked method of the last file is a test, keyed by node id.
+     *
+     * @var array<int, bool>
+     */
+    private array $testsByMethod = [];
+
+    /**
+     * The assertion and helper calls of each checked method of the last file, keyed by node id.
+     *
+     * @var array<int, list<AssertionCall>>
+     */
+    private array $callsByMethod = [];
 
     /**
      * The scan shared by every rule of this worker.
@@ -85,55 +97,96 @@ final class MethodScan
     }
 
     /**
-     * The assertion calls of a test method, or an empty list for another method.
+     * The direct methods of a trait or of a class with an `extends` clause, or an empty list.
      *
-     * @return list<AssertionCall>
+     * @return list<Node>
      */
-    public function assertionsInTest(SourceFile $file, Node $method): array
+    public function testCaseMethods(SourceFile $file, Node $classLike): array
     {
-        if (!$this->file($file)->assertions) {
+        if ($classLike->kind === NodeKind::Class_ && !$this->file($file)->extends) {
             return [];
         }
 
-        // The calls are looked up first. Most methods don't have any, and
-        // the test check reads more nodes than a lookup without a mention.
-        $calls = self::assertionsOnly($this->calls($file, $method));
+        $this->file($file);
 
-        return $calls === [] || !$this->isTest($file, $method) ? [] : $calls;
+        return $this->methodsByClass[$classLike->id] ??= self::ownMethods($file, $classLike);
     }
 
     /**
-     * The assertion and helper calls of a test method, or an empty list for another method.
+     * The assertion calls in test methods of a trait or subclass, or an empty list.
      *
      * @return list<AssertionCall>
      */
-    public function callsInTest(SourceFile $file, Node $method): array
+    public function assertionsInTest(SourceFile $file, Node $classLike): array
+    {
+        if (!$this->file($file)->assertions || !$this->tests) {
+            return [];
+        }
+
+        $found = [];
+        foreach ($this->methodsWithMentions($file, $classLike) as $method) {
+            // The calls are looked up first. Most methods don't have any, and
+            // the test check reads more nodes than a lookup without a mention.
+            $calls = self::assertionsOnly($this->calls($file, $method));
+            if ($calls === [] || !($this->testsByMethod[$method->id] ??= TestMethods::isTest($file, $method))) {
+                continue;
+            }
+
+            foreach ($calls as $call) {
+                $found[] = $call;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * The assertion and helper calls in each test method of a trait or subclass, or an empty list.
+     *
+     * @return list<array{Node, list<AssertionCall>}>
+     */
+    public function callsInTest(SourceFile $file, Node $classLike): array
     {
         if (!$this->file($file)->tests) {
             return [];
         }
 
-        $calls = $this->calls($file, $method);
+        $found = [];
+        foreach ($this->methodsWithMentions($file, $classLike) as $method) {
+            $calls = $this->calls($file, $method);
+            if ($calls === [] || !($this->testsByMethod[$method->id] ??= TestMethods::isTest($file, $method))) {
+                continue;
+            }
 
-        return $calls === [] || !$this->isTest($file, $method) ? [] : $calls;
+            $found[] = [$method, $calls];
+        }
+
+        return $found;
     }
 
     /**
-     * The assertion calls of any method.
+     * The assertion calls in any method of a trait or subclass, or an empty list.
      *
      * @return list<AssertionCall>
      */
-    public function assertionsInMethod(SourceFile $file, Node $method): array
+    public function assertionsInMethod(SourceFile $file, Node $classLike): array
     {
         if (!$this->file($file)->assertions) {
             return [];
         }
 
-        return self::assertionsOnly($this->calls($file, $method));
+        $found = [];
+        foreach ($this->methodsWithMentions($file, $classLike) as $method) {
+            foreach (self::assertionsOnly($this->calls($file, $method)) as $call) {
+                $found[] = $call;
+            }
+        }
+
+        return $found;
     }
 
     /**
-     * Reads the text of a new file once, and forgets the last method.
+     * Reads the text of a new file once, and forgets the cached answers of the previous file.
      *
      * The worker passes one file object for every node of a request.
      *
@@ -145,22 +198,34 @@ final class MethodScan
             $this->file = $file;
             $this->assertions = stripos($file->contents, needle: 'assert') !== false;
             $this->tests = stripos($file->contents, needle: 'test') !== false;
+            $this->extends = stripos($file->contents, needle: 'extends') !== false;
             $this->mentions = null;
             $this->index = null;
-            $this->method = null;
+            $this->methodsByClass = [];
+            $this->testsByMethod = [];
+            $this->callsByMethod = [];
         }
 
         return $this;
     }
 
     /**
-     * Whether the method is a test, checked once per method.
+     * The direct methods of a class-like that can be a test case and mentions an assertion or helper.
+     *
+     * @return list<Node>
      */
-    private function isTest(SourceFile $file, Node $method): bool
+    private function methodsWithMentions(SourceFile $file, Node $classLike): array
     {
-        $this->select($method);
+        if ($classLike->kind === NodeKind::Class_ && !$this->extends) {
+            return [];
+        }
 
-        return $this->test ??= TestMethods::isTest($file, $method);
+        $this->mentions ??= new NameMentions($file->contents);
+        if (!$this->mentions->within($classLike->span)) {
+            return [];
+        }
+
+        return $this->methodsByClass[$classLike->id] ??= self::ownMethods($file, $classLike);
     }
 
     /**
@@ -170,21 +235,20 @@ final class MethodScan
      */
     private function calls(SourceFile $file, Node $method): array
     {
-        $this->select($method);
-        if ($this->calls !== null) {
-            return $this->calls;
+        if (array_key_exists($method->id, $this->callsByMethod)) {
+            return $this->callsByMethod[$method->id];
         }
 
         // A method without a mention doesn't have a call, so its nodes
         // aren't read.
         $this->mentions ??= new NameMentions($file->contents);
         if (!$this->mentions->within($method->span)) {
-            return $this->calls = [];
+            return $this->callsByMethod[$method->id] = [];
         }
 
         $body = $file->getFirstDescendant($method, NodeKind::MethodBody);
         if ($body === null) {
-            return $this->calls = [];
+            return $this->callsByMethod[$method->id] = [];
         }
 
         $this->index ??= new CallIndex($file, $this->mentions);
@@ -197,19 +261,48 @@ final class MethodScan
             }
         }
 
-        return $this->calls = $calls;
+        return $this->callsByMethod[$method->id] = $calls;
     }
 
     /**
-     * Forgets the answers for the last method when another one is asked about.
+     * The direct methods of a trait or of a class with an `extends` clause, or an empty list.
+     *
+     * @return list<Node>
      */
-    private function select(Node $method): void
+    private static function ownMethods(SourceFile $file, Node $classLike): array
     {
-        if ($this->method !== $method) {
-            $this->method = $method;
-            $this->test = null;
-            $this->calls = null;
+        if ($classLike->kind !== NodeKind::Trait && $classLike->kind !== NodeKind::Class_) {
+            return [];
         }
+
+        $children = $file->getChildren($classLike);
+        if ($classLike->kind === NodeKind::Class_) {
+            $extends = false;
+            foreach ($children as $child) {
+                if ($child->kind !== NodeKind::Extends) {
+                    continue;
+                }
+
+                $extends = true;
+                break;
+            }
+
+            if (!$extends) {
+                return [];
+            }
+        }
+
+        // Only direct members are read. A method of an anonymous class in a
+        // method body belongs to that class.
+        $methods = [];
+        foreach ($children as $member) {
+            $method = $member->kind === NodeKind::ClassLikeMember ? $file->getChildren($member)[0] ?? null : null;
+            if ($method?->kind === NodeKind::Method) {
+                $methods[] = $method;
+            }
+        }
+
+        return $methods;
     }
 
     /**

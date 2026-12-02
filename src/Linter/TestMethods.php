@@ -36,6 +36,20 @@ final class TestMethods
     private function __construct() {}
 
     /**
+     * Whether the method has a given modifier, matched case-insensitively.
+     */
+    public static function hasModifier(SourceFile $file, Node $method, string $modifier): bool
+    {
+        foreach ($file->getChildren($method) as $child) {
+            if ($child->kind === NodeKind::Modifier && strcasecmp($file->getText($child), $modifier) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Returns the method's name node.
      */
     public static function nameNode(SourceFile $file, Node $method): ?Node

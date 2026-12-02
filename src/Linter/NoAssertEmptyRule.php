@@ -35,12 +35,12 @@ final class NoAssertEmptyRule implements Rule
             . "0, '0', '', [], null and false all count as empty, so a stricter assertion is clearer about the expected value.",
             Level::Warning,
             defaultEnabled: false,
-            targets: [NodeKind::Method],
+            targets: [NodeKind::Class_, NodeKind::Trait],
         );
     }
 
     /**
-     * Reports each call to `assertEmpty()` or `assertNotEmpty()` in the method.
+     * Reports each call to `assertEmpty()` or `assertNotEmpty()` in the class-like's methods.
      */
     public function lint(LintContext $context): void
     {

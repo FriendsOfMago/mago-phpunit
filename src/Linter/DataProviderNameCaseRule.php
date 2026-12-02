@@ -19,6 +19,7 @@ use MagoPHPUnit\Internal\Text\Docblocks;
 use function preg_match;
 use function rtrim;
 use function str_contains;
+use function stripos;
 use function strlen;
 use function strtolower;
 
@@ -58,7 +59,14 @@ final class DataProviderNameCaseRule implements Rule
     public function lint(LintContext $context): void
     {
         $file = $context->file;
-        $methods = self::ownMethods($file, $context->node);
+        if (stripos($file->contents, needle: 'dataProvider') === false) {
+            return;
+        }
+
+        $methods = MethodScan::shared()->testCaseMethods($file, $context->node);
+        if ($methods === []) {
+            return;
+        }
         $declared = [];
         foreach ($methods as $method) {
             $name = TestMethods::nameNode($file, $method);
@@ -113,26 +121,6 @@ final class DataProviderNameCaseRule implements Rule
         }
 
         return $found;
-    }
-
-    /**
-     * Returns the methods declared in the class-like itself.
-     *
-     * @return list<Node>
-     */
-    private static function ownMethods(SourceFile $file, Node $classLike): array
-    {
-        // Only direct members are read. A method of an anonymous class in a
-        // method body belongs to that class.
-        $methods = [];
-        foreach ($file->getChildren($classLike) as $member) {
-            $method = $member->kind === NodeKind::ClassLikeMember ? $file->getChildren($member)[0] ?? null : null;
-            if ($method?->kind === NodeKind::Method) {
-                $methods[] = $method;
-            }
-        }
-
-        return $methods;
     }
 
     /**

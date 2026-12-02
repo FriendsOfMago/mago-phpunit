@@ -44,7 +44,7 @@ final class StrictAssertionsRule implements Rule
             . 'assertSame() and assertNotSame() compare the type too.',
             Level::Warning,
             defaultEnabled: true,
-            targets: [NodeKind::Method],
+            targets: [NodeKind::Class_, NodeKind::Trait],
         );
     }
 
