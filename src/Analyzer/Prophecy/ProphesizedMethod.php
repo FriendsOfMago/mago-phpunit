@@ -8,11 +8,11 @@ use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
 use Mago\Sdk\Analyzer\Type;
 use Mago\Sdk\Analyzer\Type\NamedObjectType;
+use MagoPHPUnit\Analyzer\Support\TraversableDouble;
 use MagoPHPUnit\Internal\Type\Types;
 
 use function array_filter;
-use function array_map;
-use function in_array;
+use function array_values;
 use function strtolower;
 
 /**
@@ -27,11 +27,6 @@ final class ProphesizedMethod
     public const METHOD_PROPHECY = 'Prophecy\Prophecy\MethodProphecy';
 
     public const PROPHECY_INTERFACE = 'Prophecy\Prophecy\ProphecyInterface';
-
-    /**
-     * The methods `TraversablePatch` adds, by lowercased name.
-     */
-    private const ITERATOR_METHODS = ['current', 'key', 'next', 'rewind', 'valid'];
 
     private function __construct() {}
 
@@ -85,30 +80,16 @@ final class ProphesizedMethod
         // A double of an interface that is `Traversable` but neither an
         // `Iterator` nor an `IteratorAggregate` also has the `Iterator`
         // methods. They're added by Prophecy's `TraversablePatch`.
-        if (in_array(strtolower($name), self::ITERATOR_METHODS, strict: true)) {
-            foreach ($classes as $class) {
-                if (self::patchedTraversable($codebase, $class)) {
-                    return $codebase->getDeclaringMethod('Iterator', $name);
-                }
+        if (TraversableDouble::isIteratorMethod($name)) {
+            $names = array_values(array_filter(
+                $classes,
+                static fn(string $class): bool => strtolower($class) !== 'object',
+            ));
+            if ($names !== [] && TraversableDouble::addsIterator($codebase->getMultipleClassLikes($names))) {
+                return $codebase->getDeclaringMethod('Iterator', $name);
             }
         }
 
         return null;
-    }
-
-    /**
-     * Whether the class is `Traversable` without being an `IteratorAggregate`.
-     */
-    private static function patchedTraversable(Codebase $codebase, string $class): bool
-    {
-        // A class must implement `Iterator` or `IteratorAggregate` to be Traversable. An interface
-        // can extend `Traversable` directly. The `Iterator` methods are declared in `Iterator`
-        // itself. They are found by the method lookup before this check.
-        $ancestors = array_map(strtolower(...), [$class, ...$codebase->getClassAncestors($class)]);
-
-        return (
-            in_array('traversable', $ancestors, strict: true)
-            && !in_array('iteratoraggregate', $ancestors, strict: true)
-        );
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MagoPHPUnit\Analyzer\Mock;
 
+use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
 use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
@@ -93,6 +94,52 @@ final class ReflectedMethods
         }
 
         return $missing === [] ? [] : self::withoutBuiltin($context, [$class, ...$ancestors], $missing);
+    }
+
+    /**
+     * The nearest real declared method behind an `@method` tag on the class's
+     * traits, parent chain or parent interfaces, or null.
+     *
+     * Traits and parents are walked nearest-first so a `final` or non-public
+     * override on a nearer parent isn't bypassed by an ancestor's method.
+     */
+    public static function inherited(Codebase $codebase, string $class, string $method): ?FunctionLikeMetadata
+    {
+        $metadata = $codebase->getClassLike($class);
+        if ($metadata === null) {
+            return null;
+        }
+
+        $current = $metadata;
+        while ($current !== null) {
+            foreach ($current->usedTraits as $trait) {
+                $found = $codebase->getDeclaringMethod($trait, $method);
+                if (self::isReal($found)) {
+                    return $found;
+                }
+            }
+
+            $parentName = $current->directParentClass;
+            if ($parentName === null) {
+                break;
+            }
+
+            $found = $codebase->getDeclaringMethod($parentName, $method);
+            if (self::isReal($found)) {
+                return $found;
+            }
+
+            $current = $codebase->getClassLike($parentName);
+        }
+
+        foreach ($metadata->parentInterfaces as $interface) {
+            $found = $codebase->getDeclaringMethod($interface, $method);
+            if (self::isReal($found)) {
+                return $found;
+            }
+        }
+
+        return null;
     }
 
     /**

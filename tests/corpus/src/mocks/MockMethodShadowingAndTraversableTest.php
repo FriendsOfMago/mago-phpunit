@@ -3,7 +3,7 @@
 /**
  * @file
  * Inherited methods shadowed by `@method` tags, and `Iterator` methods on
- * direct `Traversable` doubles.
+ * `Traversable` doubles.
  */
 
 declare(strict_types=1);
@@ -93,6 +93,8 @@ class ShadowedTraitUser
  */
 interface DirectItems extends Traversable {}
 
+interface NestedItems extends DirectItems {}
+
 /**
  * @extends IteratorAggregate<int, string>
  */
@@ -106,7 +108,9 @@ final class MockMethodShadowingAndTraversableTest extends TestCase
     public function testShadowedMethods(): void
     {
         $child = $this->createMock(ShadowedChild::class);
-        $child->method('findAll');
+        $child->method('findAll')->willReturn(new Thing());
+        // @mago-expect analysis:phpunit/mock-invalid-return
+        $child->method('findAll')->willReturn('x');
         // @mago-expect analysis:phpunit/mock-undefined-method
         $child->method('sealed');
         // @mago-expect analysis:phpunit/mock-undefined-method
@@ -124,7 +128,9 @@ final class MockMethodShadowingAndTraversableTest extends TestCase
         $grandChild->method('findAll');
 
         $iface = $this->createMock(ShadowedSubInterface::class);
-        $iface->method('label');
+        $iface->method('label')->willReturn('ok');
+        // @mago-expect analysis:phpunit/mock-invalid-return
+        $iface->method('label')->willReturn(123);
         // @mago-expect analysis:phpunit/mock-undefined-method
         $iface->method('onlyTagged');
 
@@ -147,6 +153,9 @@ final class MockMethodShadowingAndTraversableTest extends TestCase
         // @mago-expect analysis:phpunit/mock-undefined-method
         $direct->method('missing');
 
+        $nested = $this->createStub(NestedItems::class);
+        $nested->method('current');
+
         $raw = $this->createStub(Traversable::class);
         $raw->method('current');
         $raw->method('rewind');
@@ -162,5 +171,10 @@ final class MockMethodShadowingAndTraversableTest extends TestCase
         $rawAggregate->method('getIterator');
         // @mago-expect analysis:phpunit/mock-undefined-method
         $rawAggregate->method('current');
+
+        $intersection = $this->createStubForIntersectionOfInterfaces([DirectItems::class, AggregateItems::class]);
+        $intersection->method('getIterator');
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $intersection->method('current');
     }
 }

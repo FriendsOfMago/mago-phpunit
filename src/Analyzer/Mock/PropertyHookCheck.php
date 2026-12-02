@@ -9,6 +9,8 @@ use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
 use Mago\Sdk\Analyzer\Metadata\PropertyMetadata;
 use Mago\Sdk\Analyzer\NodeAnalysisContext;
 use Mago\Sdk\Analyzer\Type\Visibility;
+use MagoPHPUnit\Analyzer\Support\KnownHierarchy;
+use MagoPHPUnit\Internal\PHPUnitFeatures;
 use MagoPHPUnit\Internal\Text\CodeMask;
 
 use function implode;
@@ -51,7 +53,7 @@ final class PropertyHookCheck
         }
 
         $propertyName = $matches[1];
-        $hook = strtolower($matches[2]);
+        $hook = strtolower($matches[2]) === 'get' ? 'get' : 'set';
         $codebase = $context->codebase;
         $identifiers = [];
         foreach ($classes as $class) {
@@ -70,10 +72,8 @@ final class PropertyHookCheck
             }
         }
 
-        foreach ($codebase->getMultipleClassLikes($classes) as $class) {
-            if ($class === null || $class->hasIncompleteHierarchy()) {
-                return null;
-            }
+        if (!KnownHierarchy::areComplete($codebase, $classes)) {
+            return null;
         }
 
         $type = implode('&', $classes);
@@ -82,12 +82,44 @@ final class PropertyHookCheck
             null => "The property `{$propertyName}` doesn't exist on `{$type}`.",
             'not hooked'
                 => "The property `{$propertyName}` of `{$type}` has no hooks, so PHPUnit can't replace `{$method}` in a double.",
+            'missing hook' => "The property `{$propertyName}` of `{$type}` doesn't have a `{$hook}` hook.",
             default => "The property hook `{$method}` of `{$type}` is {$declared}, so PHPUnit can't replace it in a double.",
         };
     }
 
     /**
+     * Why PHPUnit can't replace a hooked property's `get` or `set` hook, or null.
+     *
+     * @param 'get'|'set' $hook
+     * @param 'all'|'backed'|'none' $otherHookRule
+     *
+     * @return 'final'|'missing hook'|null
+     */
+    public static function hookProblem(PropertyMetadata $property, string $hook, string $otherHookRule): ?string
+    {
+        $requested = $property->hooks[$hook] ?? null;
+        if ($requested !== null) {
+            return $requested->flags->contains(MetadataFlags::FINAL) ? 'final' : null;
+        }
+
+        $other = $property->hooks[$hook === 'get' ? 'set' : 'get'] ?? null;
+        $generates =
+            $other !== null
+            && !$other->flags->contains(MetadataFlags::FINAL)
+            && (
+                $otherHookRule === 'all'
+                || $otherHookRule === 'backed'
+                && !$property->flags->contains(MetadataFlags::VIRTUAL_PROPERTY)
+                && !$other->abstract
+            );
+
+        return $generates ? null : 'missing hook';
+    }
+
+    /**
      * Why PHPUnit can't replace a property's `get` or `set` hook in a double, or null.
+     *
+     * @param 'get'|'set' $hook
      */
     private static function reason(NodeAnalysisContext $context, PropertyMetadata $property, string $hook): ?string
     {
@@ -97,7 +129,7 @@ final class PropertyHookCheck
             $property->readVisibility === Visibility::Private => 'private',
             $property->readVisibility === Visibility::Protected => 'protected',
             $property->hooks === [] => self::doublesPlainProperty($context, $property) ? null : 'not hooked',
-            default => self::supportsHook($property, $hook) ? null : 'final',
+            default => self::hookProblem($property, $hook, PHPUnitFeatures::otherPropertyHookRule($context->codebase)),
         };
     }
 
@@ -107,22 +139,10 @@ final class PropertyHookCheck
     private static function doublesPlainProperty(NodeAnalysisContext $context, PropertyMetadata $property): bool
     {
         return (
-            !$property->flags->contains(MetadataFlags::READONLY)
+            PHPUnitFeatures::doublesPlainProperties($context->codebase)
+            && !$property->flags->contains(MetadataFlags::READONLY)
             && $property->declaredType !== null
             && preg_match('/->\s*doubleProperties\s*\(/i', CodeMask::code($context->source->contents)) === 1
         );
-    }
-
-    /**
-     * Whether PHPUnit generates the requested `get` or `set` hook for a hooked property.
-     */
-    private static function supportsHook(PropertyMetadata $property, string $hook): bool
-    {
-        $requestedHook = $property->hooks[$hook] ?? null;
-        $otherHook = $property->hooks[$hook === 'get' ? 'set' : 'get'] ?? null;
-
-        return $requestedHook !== null
-            ? !$requestedHook->flags->contains(MetadataFlags::FINAL)
-            : $otherHook !== null && !$otherHook->flags->contains(MetadataFlags::FINAL);
     }
 }

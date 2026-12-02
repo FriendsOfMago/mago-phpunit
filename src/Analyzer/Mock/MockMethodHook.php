@@ -4,11 +4,7 @@ declare(strict_types=1);
 
 namespace MagoPHPUnit\Analyzer\Mock;
 
-use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\FileAnalysisRequirement;
-use Mago\Sdk\Analyzer\Metadata\ClassLikeKind;
-use Mago\Sdk\Analyzer\Metadata\ClassLikeMetadata;
-use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
 use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
 use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
@@ -23,11 +19,11 @@ use Mago\Sdk\Reporting\Level;
 use Mago\Sdk\Span;
 use Mago\Sdk\Syntax\CallExpression;
 use MagoPHPUnit\Analyzer\Support\Reporter;
+use MagoPHPUnit\Analyzer\Support\TraversableDouble;
 use MagoPHPUnit\Internal\PHPUnitFeatures;
 use MagoPHPUnit\Internal\Text\CodeMask;
 use MagoPHPUnit\Internal\Type\Types;
 
-use function array_map;
 use function implode;
 use function in_array;
 use function preg_match;
@@ -43,11 +39,6 @@ use function strtolower;
 final class MockMethodHook implements MethodCallAnalysisHook
 {
     public const CODE = 'mock-undefined-method';
-
-    /**
-     * The `Iterator` methods PHPUnit synthesizes for a direct `Traversable` double.
-     */
-    private const ITERATOR_METHODS = ['current', 'key', 'next', 'rewind', 'valid'];
 
     /**
      * Targets `method()` on any class.
@@ -157,7 +148,7 @@ final class MockMethodHook implements MethodCallAnalysisHook
      */
     private static function problem(NodeAnalysisContext $context, array $classes, string $method): ?string
     {
-        if (PropertyHookCheck::matches($method)) {
+        if (PropertyHookCheck::matches($method) && PHPUnitFeatures::doublesPropertyHooks($context->codebase)) {
             return PropertyHookCheck::problem($context, $classes, $method);
         }
 
@@ -179,7 +170,7 @@ final class MockMethodHook implements MethodCallAnalysisHook
 
             // A subclass `@method` tag can narrow a real inherited method without hiding it from PHPUnit.
             if ($metadata->flags->contains(MetadataFlags::MAGIC_METHOD)) {
-                $metadata = self::inheritedRealMethod($codebase, $classes[$index], $method);
+                $metadata = ReflectedMethods::inherited($codebase, $classes[$index], $method);
                 if ($metadata === null) {
                     continue;
                 }
@@ -209,15 +200,19 @@ final class MockMethodHook implements MethodCallAnalysisHook
 
         // An unknown class, parent or interface counts as having the method.
         // Class metadata is fetched only when needed. File text is checked only when needed.
-        $isIteratorMethod = $declared === null && in_array(strtolower($method), self::ITERATOR_METHODS, strict: true);
-        foreach ($codebase->getMultipleClassLikes($classes) as $class) {
+        $classLikes = $codebase->getMultipleClassLikes($classes);
+        foreach ($classLikes as $class) {
             if ($class === null || $class->hasIncompleteHierarchy()) {
                 return null;
             }
+        }
 
-            if ($isIteratorMethod && self::isDirectTraversable($class)) {
-                return null;
-            }
+        if (
+            $declared === null
+            && TraversableDouble::isIteratorMethod($method)
+            && TraversableDouble::addsIterator($classLikes)
+        ) {
+            return null;
         }
 
         $type = implode('&', $classes);
@@ -225,76 +220,6 @@ final class MockMethodHook implements MethodCallAnalysisHook
         return $declared === null
             ? "The method `{$method}()` doesn't exist on `{$type}`."
             : "The method `{$method}()` of `{$type}` is {$declared}, so PHPUnit can't replace it in a double.";
-    }
-
-    /**
-     * The nearest real declared method behind an `@method` tag on the class's
-     * traits, parent chain, or parent interfaces, or null.
-     */
-    private static function inheritedRealMethod(
-        Codebase $codebase,
-        string $class,
-        string $method,
-    ): ?FunctionLikeMetadata {
-        $metadata = $codebase->getClassLike($class);
-        if ($metadata === null) {
-            return null;
-        }
-
-        // Walk traits and parents nearest-first so a `final` or non-public override isn't bypassed.
-        $current = $metadata;
-        while ($current !== null) {
-            foreach ($current->usedTraits as $trait) {
-                $found = $codebase->getDeclaringMethod($trait, $method);
-                if ($found !== null && !$found->flags->contains(MetadataFlags::MAGIC_METHOD)) {
-                    return $found;
-                }
-            }
-
-            $parentName = $current->directParentClass;
-            if ($parentName === null) {
-                break;
-            }
-
-            $found = $codebase->getDeclaringMethod($parentName, $method);
-            if ($found !== null && !$found->flags->contains(MetadataFlags::MAGIC_METHOD)) {
-                return $found;
-            }
-
-            $current = $codebase->getClassLike($parentName);
-        }
-
-        foreach ($metadata->parentInterfaces as $interface) {
-            $found = $codebase->getDeclaringMethod($interface, $method);
-            if ($found !== null && !$found->flags->contains(MetadataFlags::MAGIC_METHOD)) {
-                return $found;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Whether the interface is `Traversable` without implementing `IteratorAggregate`,
-     * so PHPUnit synthesizes the `Iterator` methods on its double.
-     */
-    private static function isDirectTraversable(ClassLikeMetadata $class): bool
-    {
-        if ($class->kind !== ClassLikeKind::Interface) {
-            return false;
-        }
-
-        $name = strtolower($class->name);
-        if ($name === 'iteratoraggregate') {
-            return false;
-        }
-
-        $parents = array_map(strtolower(...), $class->parentInterfaces);
-
-        return (
-            ($name === 'traversable' || in_array('traversable', $parents, strict: true))
-            && !in_array('iteratoraggregate', $parents, strict: true)
-        );
     }
 
     /**

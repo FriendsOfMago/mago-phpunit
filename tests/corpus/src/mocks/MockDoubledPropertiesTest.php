@@ -7,7 +7,7 @@
 
 declare(strict_types=1);
 
-// Corpus: PHPUnit 13 only.
+// Corpus: PHPUnit 13 and later.
 namespace Corpus;
 
 use PHPUnit\Framework\TestCase;
