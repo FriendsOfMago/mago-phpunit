@@ -124,9 +124,10 @@ final class MockUnionsTest extends TestCase
 
     /**
      * A wrong object argument to `expects()` on a union is reported once, by
-     * Mago, against `MockObject::expects()`, while keeping the builder type. A
-     * quoted method name is reported twice: `invalid-argument` against
-     * `MockObject::expects()` and `non-existent-method` on `Thing`.
+     * Mago, against `MockObject::expects()`. The rest of the chain keeps its
+     * type, so `method()` isn't reported. A quoted method name is reported
+     * twice: `invalid-argument` against `MockObject::expects()` and
+     * `non-existent-method` on `Thing`.
      */
     public function testUnionWrongInvocationRule(): void
     {
@@ -138,9 +139,9 @@ final class MockUnionsTest extends TestCase
     }
 
     /**
-     * A quoted method name passed to `expects()` on a plain type stays native
-     * `non-existent-method` instead of PHPUnit's mock hint, while other
-     * single-argument calls report `mock-call-on-plain-type`.
+     * On a plain type, `expects()` with a quoted method name is reported by
+     * Mago as `non-existent-method`. With any other single positional
+     * argument, the call is reported as `mock-call-on-plain-type`.
      */
     public function testPlainExpectsArgumentGuard(
         \PHPUnit\Framework\MockObject\Rule\InvocationOrder $matcher,
@@ -161,17 +162,18 @@ final class MockUnionsTest extends TestCase
     }
 
     /**
-     * A non-PHPUnit mocking library's `expects('method')` call isn't hijacked
-     * as a PHPUnit `InvocationMocker` chain.
+     * `expects('method')` from another mocking library isn't typed as a
+     * PHPUnit expectation. On a union with a class that doesn't declare
+     * `expects()`, Mago reports the missing method.
      */
-    public function testNonPhpUnitExpectsNotHijacked(
+    public function testThirdPartyExpectsWithMethodName(
         ThirdPartyExpects $thirdParty,
         Thing|ThirdPartyExpects $unionThirdParty,
     ): void {
         $thirdParty->expects('store')->andReturn(1);
 
         // @mago-expect analysis:non-existent-method
-        $unionThirdParty->expects('store')->andReturn(1);
+        $unionThirdParty->expects('store');
     }
 
     /**

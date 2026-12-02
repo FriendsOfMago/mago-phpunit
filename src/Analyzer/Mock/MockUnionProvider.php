@@ -129,13 +129,15 @@ final class MockUnionProvider implements
      *
      * Mago calls this provider only when the type doesn't declare the method.
      * Only that one type is passed, not the whole union, so the call is
-     * checked by its shape. `expects()` needs one argument that isn't a quoted
-     * method name, so Mockery's `expects('foo')` stays out of PHPUnit's mock
-     * handling. `method()` needs the name of a method of the type. PHPUnit's
-     * own types are skipped, so `expects()` on the `Stub` of an `X|Stub` union
-     * or on a `MockBuilder` stays reported. Any other call stays a missing
-     * method. On a value typed `X` alone, these calls are reported by
-     * PlainMockCallHook.
+     * checked by its shape. The argument's text is checked, because its type
+     * isn't known yet when Mago asks for the signature. `expects()` needs one
+     * positional argument that isn't a quoted method name. PHPUnit's `expects()` takes an
+     * `InvocationOrder`. A quoted name is the form used by Mockery, and that
+     * call is left to Mago. `method()` needs the name of a method of the
+     * type. PHPUnit's own types are skipped, so `expects()` on the `Stub` of
+     * an `X|Stub` union or on a `MockBuilder` stays reported. Any other call
+     * stays a missing method. On a value typed `X` alone, these calls are
+     * reported by PlainMockCallHook.
      */
     private static function isMockCall(Invocation $invocation, Codebase $codebase): bool
     {
@@ -144,21 +146,15 @@ final class MockUnionProvider implements
             return false;
         }
 
-        $expression = trim($argument->expression);
+        $matches = [];
+        $isName = preg_match(self::METHOD_NAME, trim($argument->expression), $matches) === 1;
         $isExpects = strtolower($invocation->name) === self::EXPECTS;
-        if ($isExpects && preg_match(self::METHOD_NAME, $expression) === 1) {
+        // `expects()` must not get a quoted method name. `method()` must get one.
+        if ($isName === $isExpects) {
             return false;
         }
 
-        $method = null;
-        if (!$isExpects) {
-            $matches = [];
-            if (preg_match(self::METHOD_NAME, $expression, $matches) !== 1) {
-                return false;
-            }
-
-            $method = $matches[2];
-        }
+        $method = $isExpects ? null : $matches[2];
 
         foreach ($invocation->receiverType->atomicTypes ?? [] as $atomic) {
             // Skip a member that is one of PHPUnit's types or already a double,
