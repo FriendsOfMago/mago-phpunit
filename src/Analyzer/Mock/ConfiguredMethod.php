@@ -249,15 +249,27 @@ final class ConfiguredMethod
      */
     private static function declaring(NodeAnalysisContext $context, array $classes, string $name): ?FunctionLikeMetadata
     {
+        $codebase = $context->codebase;
         $identifiers = [];
         foreach ($classes as $class) {
             $identifiers[] = new MemberIdentifier($class, $name);
         }
 
         $declaring = [];
-        foreach ($context->codebase->getMultipleDeclaringMethods($identifiers) as $metadata) {
-            $class = $metadata?->identifier->class;
-            if ($metadata === null || $class === null || $metadata->flags->contains(MetadataFlags::MAGIC_METHOD)) {
+        foreach ($codebase->getMultipleDeclaringMethods($identifiers) as $index => $metadata) {
+            if ($metadata === null) {
+                continue;
+            }
+
+            if ($metadata->flags->contains(MetadataFlags::MAGIC_METHOD)) {
+                $metadata = ReflectedMethods::inherited($codebase, $classes[$index], $name);
+                if ($metadata === null) {
+                    continue;
+                }
+            }
+
+            $class = $metadata->identifier->class;
+            if ($class === null) {
                 continue;
             }
 

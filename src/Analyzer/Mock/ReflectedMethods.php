@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MagoPHPUnit\Analyzer\Mock;
 
+use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
 use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
@@ -11,6 +12,7 @@ use Mago\Sdk\Analyzer\NodeAnalysisContext;
 use ReflectionClass;
 
 use function array_filter;
+use function array_key_exists;
 use function class_exists;
 use function in_array;
 use function interface_exists;
@@ -93,6 +95,53 @@ final class ReflectedMethods
         }
 
         return $missing === [] ? [] : self::withoutBuiltin($context, [$class, ...$ancestors], $missing);
+    }
+
+    /**
+     * The nearest real method behind an `@method` tag, from the class's traits, parents or parent interfaces, or null.
+     *
+     * Each level's traits come before its parent. A final or non-public method on a nearer parent wins over an
+     * ancestor's method.
+     */
+    public static function inherited(Codebase $codebase, string $class, string $method): ?FunctionLikeMetadata
+    {
+        $metadata = $codebase->getClassLike($class);
+        if ($metadata === null) {
+            return null;
+        }
+
+        $current = $metadata;
+        $seen = [];
+        while ($current !== null && !array_key_exists(strtolower($current->name), $seen)) {
+            $seen[strtolower($current->name)] = true;
+            foreach ($current->usedTraits as $trait) {
+                $found = $codebase->getDeclaringMethod($trait, $method);
+                if (self::isReal($found)) {
+                    return $found;
+                }
+            }
+
+            $parentName = $current->directParentClass;
+            if ($parentName === null) {
+                break;
+            }
+
+            $found = $codebase->getDeclaringMethod($parentName, $method);
+            if (self::isReal($found)) {
+                return $found;
+            }
+
+            $current = $codebase->getClassLike($parentName);
+        }
+
+        foreach ($metadata->parentInterfaces as $interface) {
+            $found = $codebase->getDeclaringMethod($interface, $method);
+            if (self::isReal($found)) {
+                return $found;
+            }
+        }
+
+        return null;
     }
 
     /**

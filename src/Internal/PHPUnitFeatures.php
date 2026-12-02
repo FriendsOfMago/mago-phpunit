@@ -16,6 +16,11 @@ use Mago\Sdk\Analyzer\Metadata\MethodFields;
  */
 final class PHPUnitFeatures
 {
+    /**
+     * PHPUnit's descriptor for a doubled hooked property.
+     */
+    private const HOOKED_PROPERTY = 'PHPUnit\Framework\MockObject\Generator\HookedProperty';
+
     private function __construct() {}
 
     /**
@@ -166,5 +171,49 @@ final class PHPUnitFeatures
     public static function callsPrivateHookMethods(Codebase $codebase): bool
     {
         return $codebase->classLikeExists('PHPUnit\Framework\TestCase\HookMethodInvoker');
+    }
+
+    /**
+     * Whether PHPUnit accepts `$property::get` and `$property::set` hook names
+     * on a test double.
+     *
+     * PHPUnit 11.5 and later have `HookedProperty`. PHPUnit 10.5 doesn't.
+     */
+    public static function doublesPropertyHooks(Codebase $codebase): bool
+    {
+        return $codebase->classLikeExists(self::HOOKED_PROPERTY);
+    }
+
+    /**
+     * When PHPUnit generates the hook that's missing from a property.
+     *
+     * - `'all'`: on every property. PHPUnit 13.3 and later have `HookedProperty::$finalGetHook`.
+     * - `'backed'`: on a backed property. PHPUnit 12.5.15 and later 12.5 releases, 13.0.6, 13.1
+     *   and 13.2 have `HookedProperty::$virtual`.
+     * - `'none'`: never. This covers PHPUnit 11.5, 12.0 to 12.5.14, and 13.0.0 to 13.0.5.
+     *
+     * @return 'all'|'backed'|'none'
+     */
+    public static function otherPropertyHookRule(Codebase $codebase): string
+    {
+        if ($codebase->propertyExists(self::HOOKED_PROPERTY, '$finalGetHook')) {
+            return 'all';
+        }
+
+        if ($codebase->propertyExists(self::HOOKED_PROPERTY, '$virtual')) {
+            return 'backed';
+        }
+
+        return 'none';
+    }
+
+    /**
+     * Whether PHPUnit supports doubling plain properties with `doubleProperties()`.
+     *
+     * PHPUnit 13.3 and later have `TestDoubleBuilder::doubleProperties()`.
+     */
+    public static function doublesPlainProperties(Codebase $codebase): bool
+    {
+        return $codebase->methodExists('PHPUnit\Framework\MockObject\TestDoubleBuilder', method: 'doubleProperties');
     }
 }

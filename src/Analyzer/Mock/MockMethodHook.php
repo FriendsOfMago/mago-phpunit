@@ -19,6 +19,7 @@ use Mago\Sdk\Reporting\Level;
 use Mago\Sdk\Span;
 use Mago\Sdk\Syntax\CallExpression;
 use MagoPHPUnit\Analyzer\Support\Reporter;
+use MagoPHPUnit\Analyzer\Support\TraversableDouble;
 use MagoPHPUnit\Internal\PHPUnitFeatures;
 use MagoPHPUnit\Internal\Text\CodeMask;
 use MagoPHPUnit\Internal\Type\Types;
@@ -147,6 +148,11 @@ final class MockMethodHook implements MethodCallAnalysisHook
      */
     private static function problem(NodeAnalysisContext $context, array $classes, string $method): ?string
     {
+        $hook = PropertyHookCheck::parse($method);
+        if ($hook !== null && PHPUnitFeatures::doublesPropertyHooks($context->codebase)) {
+            return PropertyHookCheck::problem($context, $classes, ...$hook);
+        }
+
         // PHPUnit doubles public and abstract methods. Final methods, constructors and destructors
         // aren't doubled. Methods aren't added by `__call()` or `@method` tags.
         $codebase = $context->codebase;
@@ -158,11 +164,17 @@ final class MockMethodHook implements MethodCallAnalysisHook
         // Protected methods can be selected with `getMockBuilder()`, `createPartialMock()`,
         // `onlyMethods()`, `getMockForTrait()` or `getMockForAbstractClass()`.
         $declared = null;
-        foreach ($codebase->getMultipleDeclaringMethods($identifiers) as $metadata) {
-            // PHPUnit doesn't double a method from an `@method` tag. The
-            // declaring method may come from a parent, an interface or a trait.
-            if ($metadata === null || $metadata->flags->contains(MetadataFlags::MAGIC_METHOD)) {
+        foreach ($codebase->getMultipleDeclaringMethods($identifiers) as $index => $metadata) {
+            if ($metadata === null) {
                 continue;
+            }
+
+            // PHPUnit still doubles a real inherited method when a subclass has an `@method` tag for it.
+            if ($metadata->flags->contains(MetadataFlags::MAGIC_METHOD)) {
+                $metadata = ReflectedMethods::inherited($codebase, $classes[$index], $method);
+                if ($metadata === null) {
+                    continue;
+                }
             }
 
             $declared = match (true) {
@@ -189,10 +201,19 @@ final class MockMethodHook implements MethodCallAnalysisHook
 
         // An unknown class, parent or interface counts as having the method.
         // Class metadata is fetched only when needed. File text is checked only when needed.
-        foreach ($codebase->getMultipleClassLikes($classes) as $class) {
+        $classLikes = $codebase->getMultipleClassLikes($classes);
+        foreach ($classLikes as $class) {
             if ($class === null || $class->hasIncompleteHierarchy()) {
                 return null;
             }
+        }
+
+        if (
+            $declared === null
+            && TraversableDouble::isIteratorMethod($method)
+            && TraversableDouble::addsIterator($classLikes)
+        ) {
+            return null;
         }
 
         $type = implode('&', $classes);
