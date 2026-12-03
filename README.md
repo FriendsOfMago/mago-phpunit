@@ -1,6 +1,7 @@
 # PHPUnit extension for Mago
 
 [![CI](https://github.com/FriendsOfMago/mago-phpunit/actions/workflows/ci.yml/badge.svg)](https://github.com/FriendsOfMago/mago-phpunit/actions/workflows/ci.yml)
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/FriendsOfMago/mago-phpunit)
 [![Packagist version](https://img.shields.io/packagist/v/friendsofmago/mago-phpunit)](https://packagist.org/packages/friendsofmago/mago-phpunit)
 [![Downloads](https://img.shields.io/packagist/dt/friendsofmago/mago-phpunit)](https://packagist.org/packages/friendsofmago/mago-phpunit)
 [![PHP](https://img.shields.io/badge/PHP-%5E8.1-777BB4?logo=php&logoColor=white)](composer.json)

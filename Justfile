@@ -38,6 +38,11 @@ test-corpus:
 docblocks:
     php tests/Tools/MissingDocblocks.php src tests/Unit tests/Tools resources
 
+# Runs the benchmarks in codspeed.yml with the CodSpeed CLI
+# (https://codspeed.io/docs/cli) and uploads the results.
+bench:
+    codspeed run -m walltime
+
 # Everything CI runs.
 check-ci: validate format-check lint analyze docblocks test test-corpus
 

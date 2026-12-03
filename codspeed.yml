@@ -1,0 +1,27 @@
+$schema: https://raw.githubusercontent.com/CodSpeedHQ/codspeed/refs/heads/main/schemas/codspeed.schema.json
+
+# Each benchmark runs Mago with the extension on tests/corpus, the way a
+# project runs it, so the time includes Composer's wrapper for Mago, Mago's own
+# start and the PHP worker. Run them with `just bench`. See benchmarks/mago.sh.
+options:
+  warmup-time: 1s
+  max-time: 10s
+
+benchmarks:
+  - name: analyze corpus
+    id: analyze-corpus
+    exec: benchmarks/mago.sh analyze --reporting-format count
+
+  # The analyzer cases in src and the linter cases in lint, with every rule of
+  # the extension on and Mago's own rules off. BenchmarksTest fails when a rule
+  # of the extension isn't in the list.
+  - name: lint corpus
+    id: lint-corpus
+    exec: benchmarks/mago.sh lint --only phpunit/assertion-style-self,phpunit/assertion-style-static,phpunit/assertion-style-this,phpunit/data-provider-name-case,phpunit/no-assert-empty,phpunit/prefer-test-attribute,phpunit/strict-assertions,phpunit/use-specific-assertions --reporting-format count src lint
+
+  # One file, as an editor or a pre-commit hook checks it. About a quarter of
+  # the time is the worker start and the setup of the plugin. Most of the rest
+  # is Mago's own start, which reads the vendor folder for symbols.
+  - name: analyze one file
+    id: analyze-one-file
+    exec: benchmarks/mago.sh analyze --reporting-format count src/mocks/MockMethodsTest.php
