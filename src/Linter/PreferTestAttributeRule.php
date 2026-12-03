@@ -15,9 +15,12 @@ use Mago\Sdk\Syntax\Node;
 use Mago\Sdk\Syntax\NodeKind;
 use Mago\Sdk\Syntax\SourceFile;
 
+use function array_key_exists;
 use function ctype_upper;
 use function lcfirst;
+use function preg_match;
 use function str_starts_with;
+use function stripos;
 use function strrpos;
 use function strspn;
 use function strtolower;
@@ -27,10 +30,15 @@ use function substr;
  * Reports a public method named `test*` instead of having the `#[Test]` attribute.
  *
  * @internal
+ *
+ * @mago-expect lint:cyclomatic-complexity
+ * @mago-expect lint:kan-defect
  */
 final class PreferTestAttributeRule implements Rule
 {
     public const CODE = 'phpunit/prefer-test-attribute';
+
+    private const VALID_IDENTIFIER = '/^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*$/';
 
     /**
      * Returns the rule's code, name, level and targets.
@@ -44,45 +52,112 @@ final class PreferTestAttributeRule implements Rule
             . 'supported by PHPUnit 10 and later.',
             Level::Warning,
             defaultEnabled: false,
-            targets: [NodeKind::Method],
+            targets: [NodeKind::Class_, NodeKind::Trait],
         );
     }
 
     /**
-     * Reports the method when its name starts with `test` and it doesn't have the attribute.
+     * Reports each test-prefixed method in the class-like that can switch to `#[Test]` without a name collision in the class.
      */
     public function lint(LintContext $context): void
     {
         $file = $context->file;
-        $nameNode = TestMethods::nameNode($file, $context->node);
-        if ($nameNode === null) {
+        if (stripos($file->contents, needle: 'test') === false) {
             return;
         }
 
-        $name = $file->getText($nameNode);
+        $methods = MethodScan::shared()->testCaseMethods($file, $context->node);
+        if ($methods === []) {
+            return;
+        }
+
+        $declared = [];
+        $named = [];
+        foreach ($methods as $method) {
+            $nameNode = TestMethods::nameNode($file, $method);
+            if ($nameNode === null) {
+                continue;
+            }
+
+            $name = $file->getText($nameNode);
+            $declared[strtolower($name)] = true;
+            $named[] = [$method, $nameNode, $name];
+        }
+
+        $candidates = [];
+        $targetCounts = [];
+        foreach ($named as [$method, $nameNode, $name]) {
+            $newName = self::replacementName($file, $method, $name, $declared);
+            if ($newName === null) {
+                continue;
+            }
+
+            $candidates[] = [$method, $nameNode, $name, $newName];
+            $targetKey = strtolower($newName);
+            $targetCounts[$targetKey] = ($targetCounts[$targetKey] ?? 0) + 1;
+        }
+
+        foreach ($candidates as [$method, $nameNode, $name, $newName]) {
+            if (($targetCounts[strtolower($newName)] ?? 0) > 1) {
+                continue;
+            }
+
+            self::report($context, $method, $nameNode, $name, $newName);
+        }
+    }
+
+    /**
+     * Returns the method's new name when it can switch to `#[Test]` without a name collision in the class, or null.
+     *
+     * @param array<string, true> $declared Lowercased names of methods declared in the same class-like.
+     */
+    private static function replacementName(SourceFile $file, Node $method, string $name, array $declared): ?string
+    {
         // PHPUnit only accepts a lowercase `test` prefix. `TestFoo()` isn't a test.
         // Mago's built-in rule also reports `TestFoo()`.
         if (!str_starts_with($name, 'test')) {
-            return;
+            return null;
         }
 
         $rest = substr($name, offset: 4);
         if ($rest !== '' && $rest[0] !== '_' && !ctype_upper($rest[0])) {
-            return;
+            return null;
         }
 
         // PHPUnit only runs public methods as tests, even with `#[Test]`.
         // Visibility isn't checked in Mago's built-in rule.
         if (
-            TestMethods::attributes($file, $context->node, TestMethods::TEST_ATTRIBUTE) !== []
-            || !self::isPublic($file, $context->node)
+            TestMethods::attributes($file, $method, TestMethods::TEST_ATTRIBUTE) !== []
+            || TestMethods::hasModifier($file, $method, modifier: 'private')
+            || TestMethods::hasModifier($file, $method, modifier: 'protected')
         ) {
-            return;
+            return null;
         }
 
         $newName = self::newName($name);
-        $method = $context->node->span;
-        $lineStart = strrpos(substr($file->contents, offset: 0, length: $method->start), needle: "\n");
+        if (
+            !self::isValidMethodName($newName)
+            || strtolower($newName) !== strtolower($name) && array_key_exists(strtolower($newName), $declared)
+        ) {
+            return null;
+        }
+
+        return $newName;
+    }
+
+    /**
+     * Reports the method with its rename and `#[Test]` attribute edits.
+     */
+    private static function report(
+        LintContext $context,
+        Node $method,
+        Node $nameNode,
+        string $name,
+        string $newName,
+    ): void {
+        $file = $context->file;
+        $span = $method->span;
+        $lineStart = strrpos(substr($file->contents, offset: 0, length: $span->start), needle: "\n");
         $lineStart = $lineStart === false ? 0 : $lineStart + 1;
         $indent = substr($file->contents, $lineStart, strspn($file->contents, characters: " \t", offset: $lineStart));
 
@@ -96,29 +171,18 @@ final class PreferTestAttributeRule implements Rule
                 ->withHelp("Rename to `{$newName}` and add `#[Test]` attribute.")
                 ->withEdit(TextEdit::replace($nameNode->span, $newName)->withSafety(Safety::PotentiallyUnsafe))
                 ->withEdit(TextEdit::insert(
-                    $method->start,
+                    $span->start,
                     "#[\\" . TestMethods::TEST_ATTRIBUTE . "]\n{$indent}",
                 )->withSafety(Safety::PotentiallyUnsafe)),
         );
     }
 
     /**
-     * Whether the method doesn't have a `private` or `protected` modifier.
+     * Whether the stripped name is a valid, non-magic PHP method name.
      */
-    private static function isPublic(SourceFile $file, Node $method): bool
+    private static function isValidMethodName(string $name): bool
     {
-        foreach ($file->getChildren($method) as $modifier) {
-            if ($modifier->kind !== NodeKind::Modifier) {
-                continue;
-            }
-
-            $visibility = strtolower($file->getText($modifier));
-            if ($visibility === 'private' || $visibility === 'protected') {
-                return false;
-            }
-        }
-
-        return true;
+        return !str_starts_with($name, '__') && preg_match(self::VALID_IDENTIFIER, $name) === 1;
     }
 
     /**

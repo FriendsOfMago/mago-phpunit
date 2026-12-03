@@ -1,6 +1,6 @@
 <?php
 
-class FooTest {
+class FooTest extends \PHPUnit\Framework\TestCase {
     private function testPrivateHelper(): void {}
     protected function testProtectedHelper(): void {}
     PROTECTED static function testUppercaseModifier(): void {}
