@@ -12,6 +12,7 @@ use MagoPHPUnit\Analyzer\Assertion\AssertionFunctionHook;
 use MagoPHPUnit\Analyzer\Assertion\AssertionFunctionProvider;
 use MagoPHPUnit\Analyzer\Assertion\AssertionProvider;
 use MagoPHPUnit\Analyzer\Assertion\RedundantAssertionHook;
+use MagoPHPUnit\Analyzer\Mock\IntersectionDoubleHook;
 use MagoPHPUnit\Analyzer\Mock\IntersectionMockProvider;
 use MagoPHPUnit\Analyzer\Mock\MockBuilderMethodsHook;
 use MagoPHPUnit\Analyzer\Mock\MockCallOrder;
@@ -77,6 +78,7 @@ final class PHPUnitPlugin implements Plugin
         $registry->registerMethodAssertionProvider($assertions);
         $registry->registerFunctionAssertionProvider(new AssertionFunctionProvider($assertions));
         $registry->registerMethodReturnTypeProvider(new IntersectionMockProvider());
+        $registry->registerMethodCallAnalysisHook(new IntersectionDoubleHook());
         $registry->registerMethodReturnTypeProvider(new TraitDoubleProvider());
         $registry->registerMethodReturnTypeProvider(new MockUnionProvider());
         $registry->registerMethodReturnTypeProvider(new MockerTypeProvider());

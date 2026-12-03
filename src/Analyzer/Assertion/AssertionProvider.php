@@ -7,7 +7,6 @@ namespace MagoPHPUnit\Analyzer\Assertion;
 use Mago\Sdk\Analyzer\Assertion\ArrayKeyAssertion;
 use Mago\Sdk\Analyzer\Assertion\ArrayKeyAssertionKind;
 use Mago\Sdk\Analyzer\Assertion\Assertion;
-use Mago\Sdk\Analyzer\Assertion\IntegerAssertion;
 use Mago\Sdk\Analyzer\Assertion\IntegerAssertionKind;
 use Mago\Sdk\Analyzer\Assertion\SimpleAssertion;
 use Mago\Sdk\Analyzer\Assertion\SimpleAssertionKind;
@@ -159,8 +158,8 @@ final class AssertionProvider implements MethodAssertionProvider
             'assertarrayhaskey' => self::key($invocation, ArrayKeyAssertionKind::HasKey),
             'assertarraynothaskey' => self::key($invocation, ArrayKeyAssertionKind::DoesNotHaveKey),
             'assertobjecthasproperty' => self::property($invocation),
-            'assertcount' => self::count($invocation, IntegerAssertionKind::HasExactCount),
-            'assertnotcount' => self::count($invocation, IntegerAssertionKind::DoesNotHaveExactCount),
+            'assertcount' => CountAssertions::count($invocation, IntegerAssertionKind::HasExactCount),
+            'assertnotcount' => CountAssertions::count($invocation, IntegerAssertionKind::DoesNotHaveExactCount),
             'assertcontainsonly' => self::containsOnly($invocation),
             'assertnotsame' => ComparisonAssertions::notSame($invocation),
             'assertgreaterthan' => ComparisonAssertions::bound(
@@ -298,26 +297,6 @@ final class AssertionProvider implements MethodAssertionProvider
         }
 
         return new TypeAssertion(TypeAssertionKind::IsType, Type::fromAtomic(new ObjectWithPropertyType($name, null)));
-    }
-
-    /**
-     * Returns the count assertion for a non-negative literal count.
-     */
-    private static function count(Invocation $invocation, IntegerAssertionKind $kind): ?Assertion
-    {
-        $expected = $invocation->getArgument(0, 'expectedCount')?->type?->getLiteralInt();
-        if ($expected === null || $expected < 0) {
-            return null;
-        }
-
-        // Mago marks a list as non-empty for any `HasExactCount`. For `count($x) === 0`
-        // Mago uses `EmptyCountable`, which narrows an array to empty and keeps a
-        // `Countable` object.
-        if ($expected === 0 && $kind === IntegerAssertionKind::HasExactCount) {
-            return new SimpleAssertion(SimpleAssertionKind::EmptyCountable);
-        }
-
-        return new IntegerAssertion($kind, $expected);
     }
 
     /**

@@ -159,6 +159,107 @@ final class KeyAndCountAssertionsTest extends TestCase
     }
 
     /**
+     * A `mixed` value keeps its type, so a later array access gets Mago's report for `mixed`.
+     */
+    public function testCountOnMixed(mixed $value): void
+    {
+        // @mago-expect analysis:mixed-argument
+        $this->assertCount(0, $value);
+        // @mago-expect analysis:mixed-argument
+        $this->assertCount(1, $value);
+        // @mago-expect analysis:mixed-array-access
+        $value[0];
+    }
+
+    /**
+     * After `assertCount(0, ...)`, a `mixed` value can still be an iterator that isn't `Countable`.
+     *
+     * `NoItems` is a final `EmptyIterator`. PHPUnit counts it.
+     */
+    public function testCountZeroOnMixed(mixed $value): void
+    {
+        // @mago-expect analysis:mixed-argument
+        $this->assertCount(0, $value);
+        if ($value instanceof NoItems) {
+            $value->current();
+        }
+    }
+
+    /**
+     * Each part accepted by PHPUnit is kept, and the `null` part is dropped.
+     *
+     * @param list<string>|\Countable|null $items
+     * @return list<string>|\Countable
+     */
+    public function testCountZeroKeepsEachPart(array|\Countable|null $items): array|\Countable
+    {
+        // @mago-expect analysis:possibly-null-argument
+        $this->assertCount(0, $items);
+        if ($items instanceof \Countable) {
+            return $items;
+        }
+
+        $this->takesEmpty($items);
+
+        return $items;
+    }
+
+    /**
+     * A `false` part is dropped, as for the result of `file()`.
+     *
+     * @param list<string>|false $lines
+     */
+    public function testCountOnFalse(array|false $lines): string
+    {
+        // @mago-expect analysis:possibly-false-argument
+        $this->assertCount(1, $lines);
+
+        return $lines[0];
+    }
+
+    /**
+     * A scalar part is dropped too.
+     *
+     * @param list<string>|int $items
+     * @return list<string>
+     */
+    public function testNotCountOnScalar(array|int $items): array
+    {
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->assertNotCount(0, $items);
+
+        return $items;
+    }
+
+    /**
+     * After `assertCount(0, ...)`, a nullable list isn't null, since PHPUnit throws a TypeError for null.
+     *
+     * @param ?list<string> $items
+     * @return list<string>
+     */
+    public function testCountZeroOnNullable(?array $items): array
+    {
+        // @mago-expect analysis:possibly-null-argument
+        $this->assertCount(0, $items);
+
+        return $items;
+    }
+
+    /**
+     * After `assertNotCount()`, a nullable list isn't null either.
+     *
+     * @param ?list<string> $items
+     * @return list<string>
+     */
+    public function testNotCountOnNullable(?array $items): array
+    {
+        // @mago-expect analysis:possibly-null-argument
+        $this->assertNotCount(1, $items);
+
+        return $items;
+    }
+
+    /**
      * After `assertNotCount()`, the list may still be empty.
      *
      * @param list<string> $items
@@ -262,6 +363,11 @@ final class KeyAndCountAssertionsTest extends TestCase
      * @param non-empty-list<string> $items
      */
     private function takesNonEmpty(array $items): void {}
+
+    /**
+     * @param list<never> $items
+     */
+    private function takesEmpty(array $items): void {}
 
     /**
      * The emptiness assertions work as functions too.
