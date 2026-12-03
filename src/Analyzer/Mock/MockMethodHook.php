@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace MagoPHPUnit\Analyzer\Mock;
 
+use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\FileAnalysisRequirement;
+use Mago\Sdk\Analyzer\Metadata\ClassLikeKind;
+use Mago\Sdk\Analyzer\Metadata\FunctionLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
 use Mago\Sdk\Analyzer\Metadata\MetadataFlags;
 use Mago\Sdk\Analyzer\MethodCallAnalysisHook;
@@ -20,6 +23,7 @@ use Mago\Sdk\Span;
 use Mago\Sdk\Syntax\CallExpression;
 use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Analyzer\Support\TraversableDouble;
+use MagoPHPUnit\Internal\Declaration\NativeModifiers;
 use MagoPHPUnit\Internal\PHPUnitFeatures;
 use MagoPHPUnit\Internal\Text\CodeMask;
 use MagoPHPUnit\Internal\Type\Types;
@@ -170,22 +174,25 @@ final class MockMethodHook implements MethodCallAnalysisHook
             }
 
             // PHPUnit still doubles a real inherited method when a subclass has an `@method` tag for it.
+            // A public alias from a `use` block isn't in Mago's metadata, so only the tag is found for it.
             if ($metadata->flags->contains(MetadataFlags::MAGIC_METHOD)) {
                 $metadata = ReflectedMethods::inherited($codebase, $classes[$index], $method);
                 if ($metadata === null) {
+                    if (self::madePublic($codebase, $classes[$index], $method, $method)) {
+                        return null;
+                    }
+
                     continue;
                 }
             }
 
+            [$final, $visibility, $abstract] = self::modifiers($codebase, $classes[$index], $metadata, $method);
             $declared = match (true) {
                 $metadata->constructor || in_array(strtolower($method), ['__construct', '__destruct'], strict: true)
                     => 'a constructor or destructor',
-                $metadata->final => 'final',
-                $metadata->visibility === Visibility::Private => 'private',
-                $metadata->visibility === Visibility::Protected
-                    && !$metadata->abstract
-                    && !self::selectsMethods($context)
-                    => 'protected',
+                $final => 'final',
+                $visibility === Visibility::Private => 'private',
+                $visibility === Visibility::Protected && !$abstract && !self::selectsMethods($context) => 'protected',
                 default => null,
             };
             if ($declared === null) {
@@ -221,6 +228,76 @@ final class MockMethodHook implements MethodCallAnalysisHook
         return $declared === null
             ? "The method `{$method}()` doesn't exist on `{$type}`."
             : "The method `{$method}()` of `{$type}` is {$declared}, so PHPUnit can't replace it in a double.";
+    }
+
+    /**
+     * Whether the method is final, its visibility, and whether it's abstract.
+     *
+     * Modifiers missing from Mago's metadata are read from the files. When the class declaring the method
+     * also has an `@method` tag for it, Mago keeps the tag's metadata. That metadata doesn't have a name
+     * location, so the method's own modifiers are read from the class's text. A trait method can be made
+     * public, or get a public alias, in the `use` block of a class of the double. The files are only read
+     * for a tag's metadata, or for a trait method that isn't public.
+     *
+     * @return array{bool, Visibility|null, bool}
+     */
+    private static function modifiers(
+        Codebase $codebase,
+        string $class,
+        FunctionLikeMetadata $metadata,
+        string $method,
+    ): array {
+        $final = $metadata->final;
+        $visibility = $metadata->visibility;
+        $abstract = $metadata->abstract;
+        $owner = $metadata->identifier->class;
+        if ($metadata->nameLocation === null && $owner !== null) {
+            $declaring = $codebase->getClassLike($owner);
+            $written = $declaring === null ? null : NativeModifiers::ofMethod($declaring, $method);
+            if ($written !== null) {
+                $final = in_array('final', $written, strict: true);
+                $abstract = in_array('abstract', $written, strict: true);
+                $visibility = match (true) {
+                    in_array('private', $written, strict: true) => Visibility::Private,
+                    in_array('protected', $written, strict: true) => Visibility::Protected,
+                    default => Visibility::Public,
+                };
+            }
+        }
+
+        if (
+            ($visibility === Visibility::Private || $visibility === Visibility::Protected)
+            && $owner !== null
+            && $codebase->getClassLike($owner)?->kind === ClassLikeKind::Trait
+            && self::madePublic($codebase, $class, $metadata->name, $method)
+        ) {
+            $visibility = Visibility::Public;
+        }
+
+        return [$final, $visibility, $abstract];
+    }
+
+    /**
+     * Whether a `use` block of the class, its parents or its traits makes the trait method public or names a public alias.
+     */
+    private static function madePublic(Codebase $codebase, string $class, string $traitMethod, string $name): bool
+    {
+        $metadata = $codebase->getClassLike($class);
+        if ($metadata === null) {
+            return false;
+        }
+
+        foreach ($codebase->getMultipleClassLikes([
+            $class,
+            ...$metadata->parentClasses,
+            ...$metadata->usedTraits,
+        ]) as $user) {
+            if ($user !== null && NativeModifiers::madePublic($user, $traitMethod, $name)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

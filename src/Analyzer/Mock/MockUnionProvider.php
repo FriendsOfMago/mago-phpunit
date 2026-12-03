@@ -9,6 +9,7 @@ use Mago\Sdk\Analyzer\CallableSignatureProviderContext;
 use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\EffectiveCallableSignature;
 use Mago\Sdk\Analyzer\Invocation;
+use Mago\Sdk\Analyzer\InvocationKind;
 use Mago\Sdk\Analyzer\MethodReturnTypeProvider;
 use Mago\Sdk\Analyzer\MethodTarget;
 use Mago\Sdk\Analyzer\ReturnTypeProviderContext;
@@ -129,20 +130,29 @@ final class MockUnionProvider implements
      *
      * Mago calls this provider only when the type doesn't declare the method.
      * Only that one type is passed, not the whole union, so the call is
-     * checked by its shape. The argument's text is checked, because its type
-     * isn't known yet when Mago asks for the signature. `expects()` needs one
-     * positional argument that isn't a quoted method name. PHPUnit's `expects()` takes an
-     * `InvocationOrder`. A quoted name is the form used by Mockery, and that
-     * call is left to Mago. `method()` needs the name of a method of the
-     * type. PHPUnit's own types are skipped, so `expects()` on the `Stub` of
-     * an `X|Stub` union or on a `MockBuilder` stays reported. Any other call
-     * stays a missing method. On a value typed `X` alone, these calls are
-     * reported by PlainMockCallHook.
+     * checked by its shape. A static call such as `Thing::expects()` isn't a
+     * mock call, since a double is an object, and is left to Mago. So is a
+     * first-class callable such as `$thing->expects(...)`, or a partial
+     * application with `?`. PlainMockCallHook isn't run for those, so Mago
+     * reports the missing method. The argument's text is checked, because
+     * its type isn't known yet when Mago asks for the signature. `expects()`
+     * needs one positional argument that isn't a quoted method name.
+     * PHPUnit's `expects()` takes an `InvocationOrder`. A quoted name is the
+     * form used by Mockery, and that call is left to Mago. `method()` needs
+     * the name of a method of the type. PHPUnit's own types are skipped, so
+     * `expects()` on the `Stub` of an `X|Stub` union or on a `MockBuilder`
+     * stays reported. Any other call stays a missing method. On a value typed
+     * `X` alone, these calls are reported by PlainMockCallHook.
      */
     private static function isMockCall(Invocation $invocation, Codebase $codebase): bool
     {
         $argument = $invocation->getArgument(0);
-        if ($argument === null || count($invocation->arguments) !== 1) {
+        if (
+            $argument === null
+            || $argument->placeholder
+            || count($invocation->arguments) !== 1
+            || $invocation->kind === InvocationKind::StaticMethod
+        ) {
             return false;
         }
 

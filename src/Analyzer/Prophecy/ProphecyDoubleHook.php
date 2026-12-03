@@ -14,7 +14,7 @@ use Mago\Sdk\Reporting\Issue;
 use Mago\Sdk\Reporting\Level;
 use Mago\Sdk\Syntax\CallExpression;
 use MagoPHPUnit\Analyzer\Support\Reporter;
-use MagoPHPUnit\Internal\Declaration\NativeFinal;
+use MagoPHPUnit\Internal\Declaration\NativeModifiers;
 use MagoPHPUnit\Internal\Type\Types;
 
 use function in_array;
@@ -31,14 +31,14 @@ final class ProphecyDoubleHook implements MethodCallAnalysisHook
 {
     public const CODE = 'prophecy-invalid-double';
 
-    private readonly NativeFinal $final;
+    private readonly NativeModifiers $final;
 
     /**
      * Sets up the check for the `final` keyword.
      */
     public function __construct()
     {
-        $this->final = new NativeFinal();
+        $this->final = new NativeModifiers();
     }
 
     /**
@@ -169,7 +169,7 @@ final class ProphecyDoubleHook implements MethodCallAnalysisHook
                 "Prophecy can't double the trait `{$name}`.",
                 'Double a class that uses the trait.',
             ],
-            $class->kind === ClassLikeKind::Class_ && $this->final->is($class) => [
+            $class->kind === ClassLikeKind::Class_ && $this->final->isFinalClass($class) => [
                 "Prophecy can't double `{$name}`, since it's final.",
                 'Double an interface of the class, or use a real object.',
             ],

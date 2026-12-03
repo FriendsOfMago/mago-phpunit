@@ -167,6 +167,57 @@ class AbstractHooksGetOnly extends AbstractHooksParent
     }
 }
 
+class CaseTwins
+{
+    public string $pair {
+        get => 'a';
+    }
+
+    public string $PAIR {
+        set {}
+    }
+}
+
+class CaseTwinsParent
+{
+    public string $Name {
+        get => 'a';
+    }
+}
+
+class CaseTwinsChild extends CaseTwinsParent
+{
+    public string $name {
+        get => 'a';
+        set {}
+    }
+}
+
+class CaseTwinsPlain
+{
+    public string $pair = 'a';
+
+    public string $PAIR {
+        get => 'a';
+    }
+}
+
+class CaseTwinsClosed
+{
+    final public string $pair {
+        get => 'a';
+    }
+
+    private string $PAIR {
+        get => 'a';
+    }
+
+    public function pair(): string
+    {
+        return $this->PAIR;
+    }
+}
+
 // Corpus: PHPUnit 10 and earlier.
 final class MockPropertyHooksUnsupportedTest extends TestCase
 {
@@ -254,6 +305,34 @@ final class MockPropertyHooksTest extends TestCase
 
         $abstractGetOnly = $this->createStub(AbstractHooksGetOnly::class);
         $abstractGetOnly->method('$both::get');
+    }
+
+    /**
+     * PHPUnit lowercases the hook names, so a name can be meant for any property that matches without case.
+     */
+    public function testPropertiesThatDifferInCase(): void
+    {
+        $twins = $this->createStub(CaseTwins::class);
+        $twins->method('$pair::get');
+        $twins->method('$pair::set');
+        $twins->method('$PAIR::get');
+        $twins->method('$Pair::get');
+        $twins->method('$Pair::set');
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $twins->method('$pairs::get');
+
+        $child = $this->createStub(CaseTwinsChild::class);
+        $child->method('$Name::set');
+        $child->method('$name::set');
+
+        $plain = $this->createStub(CaseTwinsPlain::class);
+        $plain->method('$pair::get');
+
+        $closed = $this->createStub(CaseTwinsClosed::class);
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $closed->method('$pair::get');
+        // @mago-expect analysis:phpunit/mock-undefined-method
+        $closed->method('$PAIR::get');
     }
 }
 

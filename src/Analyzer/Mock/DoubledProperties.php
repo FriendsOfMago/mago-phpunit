@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace MagoPHPUnit\Analyzer\Mock;
 
+use Generator;
 use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
 use Mago\Sdk\Analyzer\Metadata\PropertyMetadata;
 use Mago\Sdk\Analyzer\Type\Visibility;
 
-use function array_filter;
+use function array_values;
 use function strtolower;
 
 /**
@@ -23,26 +24,23 @@ final class DoubledProperties
     private function __construct() {}
 
     /**
-     * The property declared for each class, found without case when no class has the exact name.
+     * The property declared for each class, for the exact name first, then for each other name that matches without case.
      *
-     * PHPUnit lowercases the configured name and the names of the generated hooks.
+     * PHPUnit lowercases the configured name and the names of the generated hooks. So with two
+     * properties whose names differ only in case, a hook name can be meant for either of them.
+     * The other names are only looked up when the caller asks for them.
      *
      * @param non-empty-list<string> $classes
      *
-     * @return list<PropertyMetadata|null>
+     * @return Generator<int, list<PropertyMetadata|null>>
      */
-    public static function declaring(Codebase $codebase, array $classes, string $property): array
+    public static function declaring(Codebase $codebase, array $classes, string $property): Generator
     {
-        $found = $codebase->getMultipleDeclaringProperties(self::identifiers($classes, $property));
-        if (array_filter($found) !== []) {
-            return $found;
+        yield $codebase->getMultipleDeclaringProperties(self::identifiers($classes, $property));
+
+        foreach (self::otherNames($codebase, $classes, $property) as $name) {
+            yield $codebase->getMultipleDeclaringProperties(self::identifiers($classes, $name));
         }
-
-        $declared = self::declaredName($codebase, $classes, $property);
-
-        return $declared === null
-            ? $found
-            : $codebase->getMultipleDeclaringProperties(self::identifiers($classes, $declared));
     }
 
     /**
@@ -73,11 +71,13 @@ final class DoubledProperties
     }
 
     /**
-     * The declared name of a property that matches the name without case, or null.
+     * The declared property names that match the name without case, other than the name itself.
      *
      * @param non-empty-list<string> $classes
+     *
+     * @return list<string>
      */
-    private static function declaredName(Codebase $codebase, array $classes, string $property): ?string
+    private static function otherNames(Codebase $codebase, array $classes, string $property): array
     {
         $names = [];
         foreach ($codebase->getMultipleClassLikes($classes) as $class) {
@@ -95,15 +95,18 @@ final class DoubledProperties
         }
 
         $lowercase = strtolower($property);
+        $found = [];
         foreach ($codebase->getMultipleClassLikes($names) as $class) {
             foreach ($class === null ? [] : $class->properties as $name) {
-                if (strtolower($name) === $lowercase) {
-                    return $name;
+                if ($name === $property || strtolower($name) !== $lowercase) {
+                    continue;
                 }
+
+                $found[$name] = $name;
             }
         }
 
-        return null;
+        return array_values($found);
     }
 
     /**
