@@ -584,9 +584,11 @@ rules, so annotations are only checked on PHPUnit 10 and 11, where PHPUnit would
 ## Linter rules
 
 The extension also has the PHPUnit rules of Mago's linter, so they don't depend on Mago's built-in
-`phpunit` integration. They run with `mago lint`. The assertion rules check test methods. A test
-method is named `test` followed by `_` or an uppercase letter, or has the `#[Test]` attribute or a
-`@test` tag. `phpunit/no-assert-empty` and `phpunit/data-provider-name-case` match opt-in checks of
+`phpunit` integration. They run with `mago lint`. The rules check traits and classes with an
+`extends` clause, since a test case needs a parent class. Interfaces, enums, anonymous classes and
+classes without a parent aren't checked. The assertion rules check test methods. A test method is
+named `test` followed by `_` or an uppercase letter, or has the `#[Test]` attribute or a `@test`
+tag. `phpunit/no-assert-empty` and `phpunit/data-provider-name-case` match opt-in checks of
 phpstan-phpunit, and aren't limited to test methods.
 
 | Code | Default | Reports |
@@ -601,7 +603,13 @@ phpstan-phpunit, and aren't limited to test methods.
 | `phpunit/data-provider-name-case` | off | a `#[DataProvider]` attribute or `@dataProvider` tag naming a method of the same class in another case |
 
 The style rules also cover helpers called the same way, such as `markTestSkipped()` and constraint
-factories like `isTrue()`. A `parent::` call isn't reported.
+factories like `isTrue()`. A `parent::` call isn't reported. `phpunit/assertion-style-this`
+doesn't check static test methods, since they don't have `$this`.
+
+`phpunit/prefer-test-attribute` doesn't report a method when the new name is taken by another
+method of the class or trait, when two methods would get the same new name, or when the new name
+isn't a valid method name or starts with `__`. The fix renames the method in its class or trait
+only.
 
 All of them are warnings. Each comes with a fix, except `no-assert-empty`, since the stricter
 assertion depends on the value. Most fixes can change what a test does, so `mago fix` only applies
@@ -632,6 +640,8 @@ If you're switching from Mago's built-in rules, add the `phpunit/` prefix to the
 `@mago-expect` and `@mago-ignore` comments: `lint:strict-assertions` becomes
 `lint:phpunit/strict-assertions`. The built-in `assertion-style` rule with `style = "this"` becomes
 `phpunit/assertion-style-this`. The built-in assertion rules only check methods named `test...`.
+The built-in rules also check interfaces, enums, anonymous classes and classes without a parent
+class.
 
 ## Compared with phpstan-phpunit
 
@@ -726,6 +736,17 @@ Data providers:
   isn't used elsewhere in the class. The test's dependency results aren't checked then.
 - For a test from another file with a `#[Depends]` attribute or a similar one, missing values and
   data sets with string keys aren't reported.
+
+Linter rules:
+
+- The `phpunit/prefer-test-attribute` fix doesn't rename a declaration of the method in an
+  interface or a parent class. It doesn't check the names of methods from a parent class, a trait
+  or `TestCase` either. `testCount()` becomes `count()`, which overrides the final
+  `TestCase::count()`, and PHP stops with a fatal error.
+- The `phpunit/prefer-test-attribute` fix doesn't change a reference to the old name, such as
+  `#[Depends('testCreate')]`, a `@depends` tag or a call like `$this->testCreate()`.
+- A class that isn't a test but has a parent class is checked. A linter rule only gets the file's
+  syntax, so the parent class isn't known.
 
 ## For extension authors
 

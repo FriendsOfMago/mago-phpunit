@@ -27,3 +27,14 @@ final class InvalidAndCollidingNamesTest extends TestCase
     // @mago-expect lint:phpunit/prefer-test-attribute
     public function testSafe(): void {}
 }
+
+abstract class AbstractContractTest extends TestCase
+{
+    // The abstract method and its overrides are all renamed, so the classes still load.
+    // @mago-expect lint:phpunit/prefer-test-attribute
+    abstract public function testContract(): void;
+
+    // `class()` is a valid method name.
+    // @mago-expect lint:phpunit/prefer-test-attribute
+    public function testClass(): void {}
+}

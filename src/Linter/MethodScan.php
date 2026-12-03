@@ -97,17 +97,18 @@ final class MethodScan
     }
 
     /**
-     * The direct methods of a trait or of a class with an `extends` clause, or an empty list.
+     * The direct methods of a trait or of a class with an `extends` clause, found once per class-like.
+     *
+     * A file without the text `extends` doesn't have a class with a parent, so its classes aren't read.
      *
      * @return list<Node>
      */
     public function testCaseMethods(SourceFile $file, Node $classLike): array
     {
-        if ($classLike->kind === NodeKind::Class_ && !$this->file($file)->extends) {
+        // `file()` runs first, for a trait too. It drops the answers cached for the previous file.
+        if (!$this->file($file)->extends && $classLike->kind === NodeKind::Class_) {
             return [];
         }
-
-        $this->file($file);
 
         return $this->methodsByClass[$classLike->id] ??= self::ownMethods($file, $classLike);
     }
@@ -216,16 +217,12 @@ final class MethodScan
      */
     private function methodsWithMentions(SourceFile $file, Node $classLike): array
     {
-        if ($classLike->kind === NodeKind::Class_ && !$this->extends) {
-            return [];
-        }
-
         $this->mentions ??= new NameMentions($file->contents);
         if (!$this->mentions->within($classLike->span)) {
             return [];
         }
 
-        return $this->methodsByClass[$classLike->id] ??= self::ownMethods($file, $classLike);
+        return $this->testCaseMethods($file, $classLike);
     }
 
     /**
@@ -265,7 +262,7 @@ final class MethodScan
     }
 
     /**
-     * The direct methods of a trait or of a class with an `extends` clause, or an empty list.
+     * Reads the method nodes of a trait or class, or returns an empty list for a class without an `extends` node.
      *
      * @return list<Node>
      */

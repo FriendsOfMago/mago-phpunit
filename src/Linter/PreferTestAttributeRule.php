@@ -57,7 +57,7 @@ final class PreferTestAttributeRule implements Rule
     }
 
     /**
-     * Reports each test-prefixed method in the class-like that can safely switch to `#[Test]`.
+     * Reports each test-prefixed method in the class-like that can switch to `#[Test]` without a name collision in the class.
      */
     public function lint(LintContext $context): void
     {
@@ -107,13 +107,14 @@ final class PreferTestAttributeRule implements Rule
     }
 
     /**
-     * Returns the replacement method name when the method can safely switch to `#[Test]`, or null.
+     * Returns the method's new name when it can switch to `#[Test]` without a name collision in the class, or null.
      *
      * @param array<string, true> $declared Lowercased names of methods declared in the same class-like.
      */
     private static function replacementName(SourceFile $file, Node $method, string $name, array $declared): ?string
     {
         // PHPUnit only accepts a lowercase `test` prefix. `TestFoo()` isn't a test.
+        // Mago's built-in rule also reports `TestFoo()`.
         if (!str_starts_with($name, 'test')) {
             return null;
         }
@@ -124,9 +125,11 @@ final class PreferTestAttributeRule implements Rule
         }
 
         // PHPUnit only runs public methods as tests, even with `#[Test]`.
+        // Visibility isn't checked in Mago's built-in rule.
         if (
             TestMethods::attributes($file, $method, TestMethods::TEST_ATTRIBUTE) !== []
-            || !self::isPublic($file, $method)
+            || TestMethods::hasModifier($file, $method, modifier: 'private')
+            || TestMethods::hasModifier($file, $method, modifier: 'protected')
         ) {
             return null;
         }
@@ -172,25 +175,6 @@ final class PreferTestAttributeRule implements Rule
                     "#[\\" . TestMethods::TEST_ATTRIBUTE . "]\n{$indent}",
                 )->withSafety(Safety::PotentiallyUnsafe)),
         );
-    }
-
-    /**
-     * Whether the method doesn't have a `private` or `protected` modifier.
-     */
-    private static function isPublic(SourceFile $file, Node $method): bool
-    {
-        foreach ($file->getChildren($method) as $modifier) {
-            if ($modifier->kind !== NodeKind::Modifier) {
-                continue;
-            }
-
-            $visibility = strtolower($file->getText($modifier));
-            if ($visibility === 'private' || $visibility === 'protected') {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /**

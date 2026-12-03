@@ -60,7 +60,7 @@ final class AssertionStyleRule implements Rule
     {
         $desired = self::SYNTAX[$this->style];
         foreach (MethodScan::shared()->callsInTest($context->file, $context->node) as [$method, $calls]) {
-            // `$this` is a syntax/runtime error inside a static method.
+            // A static method doesn't have `$this`. PHP throws an Error when the call runs.
             if ($this->style === 'this' && TestMethods::hasModifier($context->file, $method, 'static')) {
                 continue;
             }
