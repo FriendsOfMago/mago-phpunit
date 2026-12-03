@@ -74,8 +74,8 @@ use const T_TRAIT;
 /**
  * Runs the corpus and matches each issue to the `@mago-expect` pragma above it.
  *
- * @phpstan-type Pragma array{file: string, line: int, end: int, category: string, code: string, count: int}
- * @phpstan-type Found array{file: string, line: int, category: string, code: string}
+ * @phpstan-type Pragma array{file: string, line: int, end: int, category: string, code: string, count: int, edits: ?int}
+ * @phpstan-type Found array{file: string, line: int, category: string, code: string, edits: int}
  *
  * @mago-expect lint:cyclomatic-complexity
  * @mago-expect lint:kan-defect
@@ -87,6 +87,11 @@ final class CorpusPins
      * An own-line pragma with one code and an optional count.
      */
     private const PRAGMA = '/^\s*\/\/\s*@mago-expect\s+(analysis|lint):([\w\/-]+)(?:\((\d+)\))?\s*$/';
+
+    /**
+     * Matches a fix marker, `reported without a fix.` or `reported with N edits.`, and captures N.
+     */
+    private const FIX = '/^\s*\/\/ Corpus: reported (?:without a fix|with (\d+) edits?)\.$/';
 
     /**
      * Mago arguments that switch the report to JSON on stdout.
@@ -117,7 +122,9 @@ final class CorpusPins
      * `N and earlier.` or `N only.` line above the `namespace` statement gates
      * the whole file. N is a major such as `13`, or a minor such as `13.5`.
      * The same line below it gates the next class-like declaration, with its
-     * comments and attributes.
+     * comments and attributes. A `// Corpus: reported with 2 edits.` or
+     * `without a fix.` line right above a pragma also checks the number of
+     * edits of its issues.
      *
      * @param list<string> $arguments
      */
@@ -289,6 +296,7 @@ final class CorpusPins
             && $pragma['code'] === $issue['code']
             && $pragma['line'] < $issue['line']
             && $issue['line'] <= $pragma['end']
+            && ($pragma['edits'] ?? $issue['edits']) === $issue['edits']
         );
     }
 
@@ -313,12 +321,16 @@ final class CorpusPins
         foreach ($files as $file) {
             $path = $file->getPathname();
             $source = file_get_contents($path);
-            if ($source === false || !str_contains($source, '@mago-expect')) {
+            if (
+                $source === false
+                || !str_contains($source, '@mago-expect') && !str_contains($source, '// Corpus: reported')
+            ) {
                 continue;
             }
 
             $relative = $relativeDirectory . '/' . substr($path, offset: strlen($directory) + 1);
             $lines = explode("\n", $source);
+            self::checkFixMarkers($relative, $lines);
             $tokens = PhpToken::tokenize($source);
             foreach ($lines as $index => $line) {
                 if (!str_contains($line, '@mago-expect')) {
@@ -332,6 +344,8 @@ final class CorpusPins
                     );
                 }
 
+                $marker = [];
+                $marked = preg_match(self::FIX, $lines[$index - 1] ?? '', $marker) === 1;
                 $target = self::target($lines, $index + 1);
                 $pragmas[] = [
                     'file' => $relative,
@@ -340,6 +354,7 @@ final class CorpusPins
                     'category' => $matches[1],
                     'code' => $matches[2],
                     'count' => ($matches[3] ?? '') === '' ? 1 : (int) $matches[3],
+                    'edits' => $marked ? (int) ($marker[1] ?? 0) : null,
                 ];
             }
 
@@ -487,7 +502,49 @@ final class CorpusPins
             throw new RuntimeException('Unexpected issue shape in Mago output.');
         }
 
-        return ['file' => $file, 'line' => $line, 'category' => $category, 'code' => $code];
+        return [
+            'file' => $file,
+            'line' => $line,
+            'category' => $category,
+            'code' => $code,
+            'edits' => self::editCount($issue),
+        ];
+    }
+
+    /**
+     * Counts the edits of one issue in Mago's JSON report, over all its files.
+     */
+    private static function editCount(mixed $issue): int
+    {
+        $count = 0;
+        /** @var mixed $file */
+        foreach (Shape::arrayAt($issue, ['edits']) as $file) {
+            $count += count(Shape::arrayAt($file, ['1']));
+        }
+
+        return $count;
+    }
+
+    /**
+     * Throws for a fix marker that's spelled wrong or isn't right above a pragma, since it wouldn't check anything.
+     *
+     * @param list<string> $lines
+     */
+    private static function checkFixMarkers(string $relative, array $lines): void
+    {
+        foreach ($lines as $index => $line) {
+            if (!str_contains($line, '// Corpus: reported')) {
+                continue;
+            }
+
+            if (preg_match(self::FIX, $line) === 1 && preg_match(self::PRAGMA, $lines[$index + 1] ?? '') === 1) {
+                continue;
+            }
+
+            throw new RuntimeException(
+                "{$relative}:" . (string) ($index + 1) . ': fix marker that is misspelled or not right above a pragma.',
+            );
+        }
     }
 
     /**

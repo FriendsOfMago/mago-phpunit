@@ -615,13 +615,20 @@ phpstan-phpunit, and aren't limited to test methods.
 | `phpunit/data-provider-name-case` | off | a `#[DataProvider]` attribute or `@dataProvider` tag naming a method of the same class in another case |
 
 The style rules also cover helpers called the same way, such as `markTestSkipped()` and constraint
-factories like `isTrue()`. A `parent::` call isn't reported. `phpunit/assertion-style-this`
-doesn't check static test methods, since they don't have `$this`.
+factories like `isTrue()`. Every public method of `Assert` on PHPUnit 10.5 to 13 is matched. A
+`parent::` call isn't reported. `phpunit/assertion-style-this` doesn't check static test methods,
+since they don't have `$this`.
 
 `phpunit/prefer-test-attribute` doesn't report a method when the new name is taken by another
 method of the class or trait, when two methods would get the same new name, or when the new name
-isn't a valid method name or starts with `__`. The fix renames the method in its class or trait
-only.
+isn't a valid method name or starts with `__`. A method with a required parameter isn't reported
+either, unless a data provider, `#[TestWith]`, `#[Depends]` or one of their tags passes the value,
+since PHPUnit can't run it as a test. The fix renames the method in its class or trait only. The
+method is reported without a fix when the new name is a method of `TestCase` on PHPUnit 10.5 to
+13, such as `count()`, which is final. It's also reported without a fix when the old name shows up
+anywhere else in the class's code, such as in `#[Depends('testCreate')]`, `$this->testCreate()`
+or a string, or in a `@depends` or `@dataProvider` tag. A name in another comment doesn't count,
+and neither does a word in another case, such as a class `TestCreate`.
 
 All of them are warnings. Each comes with a fix, except `no-assert-empty`, since the stricter
 assertion depends on the value. Most fixes can change what a test does, so `mago fix` only applies
@@ -758,11 +765,15 @@ Data providers:
 Linter rules:
 
 - The `phpunit/prefer-test-attribute` fix doesn't rename a declaration of the method in an
-  interface or a parent class. It doesn't check the names of methods from a parent class, a trait
-  or `TestCase` either. `testCount()` becomes `count()`, which overrides the final
-  `TestCase::count()`, and PHP stops with a fatal error.
-- The `phpunit/prefer-test-attribute` fix doesn't change a reference to the old name, such as
-  `#[Depends('testCreate')]`, a `@depends` tag or a call like `$this->testCreate()`.
+  interface or a parent class. It doesn't check the names of methods from a parent class or a
+  trait either, except the methods of `TestCase`.
+- The `phpunit/prefer-test-attribute` fix doesn't find a use of the old name outside the class,
+  such as `#[Depends('OtherTest::testCreate')]` or `#[DependsExternal]` in another class. It
+  doesn't find a use in another case either, such as `$this->TestCreate()` or
+  `#[DataProvider('TestRows')]`.
+- A test method with a required parameter in a parent class, without a data provider, isn't
+  reported. An override in a subclass with a data provider is, and the fix renames only the
+  override.
 - A class that isn't a test but has a parent class is checked. A linter rule only gets the file's
   syntax, so the parent class isn't known.
 

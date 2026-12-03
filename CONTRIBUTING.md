@@ -35,3 +35,13 @@ A case for some PHPUnit versions only is marked with one of these lines:
 The case is left out on the other versions. A major such as `13` covers each of its minor
 versions. A marker above the `namespace` statement applies to the whole file. A marker below it
 applies to the next class, interface, trait or enum, and needs a blank line above it.
+
+A linter case can also pin the number of edits of the fix, with one of these lines right above the
+`@mago-expect` comment:
+
+```php
+// Corpus: reported with 2 edits.
+// Corpus: reported without a fix.
+```
+
+A marker that's spelled another way or isn't right above a `@mago-expect` comment stops the run.
