@@ -34,6 +34,7 @@ use MagoPHPUnit\Analyzer\Prophecy\ProphecyTokenHook;
 use MagoPHPUnit\Analyzer\Prophecy\ProphecyTypeTokenHook;
 use MagoPHPUnit\Analyzer\Prophecy\ProphecyUnionHook;
 use MagoPHPUnit\Analyzer\Prophecy\ProphecyYieldHook;
+use MagoPHPUnit\Analyzer\TestClass\DataSets\ClosureProviderArgumentFilter;
 use MagoPHPUnit\Analyzer\TestClass\DataSets\OtherFileProviderCheck;
 use MagoPHPUnit\Analyzer\TestClass\TestClassHook;
 
@@ -98,6 +99,7 @@ final class PHPUnitPlugin implements Plugin
 
         $registry->registerClassLikeAnalysisHook(new TestClassHook());
         $registry->registerAfterAnalysisHook(new OtherFileProviderCheck());
+        $registry->registerIssueFilterHook(new ClosureProviderArgumentFilter());
 
         $registry->registerMethodReturnTypeProvider(new ProphecyCallProvider());
         $registry->registerNodeAnalysisHook(new ProphecyUnionHook());

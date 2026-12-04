@@ -110,15 +110,6 @@ final class ClosureProviderTest extends TestCase
         $this->assertGreaterThan(0, $number);
     }
 
-    // @mago-expect analysis:phpunit/invalid-data-provider
-    #[DataProviderClosure(static function (int $first): array {
-        return [[$first]];
-    })]
-    public function testRequiredParameter(int $number): void
-    {
-        $this->assertGreaterThan(0, $number);
-    }
-
     #[DataProviderClosure(static function (int $first = 1): array {
         return [[$first]];
     })]
@@ -127,11 +118,44 @@ final class ClosureProviderTest extends TestCase
         $this->assertGreaterThan(0, $number);
     }
 
-    // @mago-expect analysis:phpunit/invalid-data-provider
-    #[DataProviderClosure(static function (): int {
-        return 1;
+    /**
+     * A data set that isn't an array is reported on its own line. Mago's "less specific" report on the
+     * generator is removed.
+     */
+    #[DataProviderClosure(static function (): iterable {
+        // @mago-expect analysis:phpunit/invalid-data-provider
+        yield 1;
     })]
-    public function testNotIterable(int $number): void
+    public function testScalarDataSet(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * Mago's "less specific" report on a pure callable of a method declared `: array` is removed.
+     */
+    #[DataProviderClosure(self::pureRows(...))]
+    public function testPureCallable(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * Mago's report stays for a value that isn't a closure.
+     */
+    // @mago-expect analysis:invalid-argument
+    #[DataProviderClosure('words')]
+    public function testString(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * An array callable isn't a closure either.
+     */
+    // @mago-expect analysis:invalid-argument
+    #[DataProviderClosure([self::class, 'pureRows'])]
+    public function testArrayCallable(int $number): void
     {
         $this->assertGreaterThan(0, $number);
     }
@@ -205,13 +229,6 @@ final class ClosureProviderTest extends TestCase
         $this->assertGreaterThan(0, $number);
     }
 
-    // @mago-expect analysis:phpunit/invalid-data-provider
-    #[DataProviderClosure(static function (): void {})]
-    public function testVoid(int $number): void
-    {
-        $this->assertGreaterThan(0, $number);
-    }
-
     #[DataProvider('none')]
     #[DataProviderClosure(static function (): array {
         // @mago-expect analysis:phpunit/invalid-data-provider
@@ -225,13 +242,6 @@ final class ClosureProviderTest extends TestCase
     // @mago-expect analysis:phpunit/invalid-data-provider
     #[DataProviderClosure(self::instanceRows(...))]
     public function testInstanceMethod(int $number): void
-    {
-        $this->assertGreaterThan(0, $number);
-    }
-
-    // @mago-expect analysis:phpunit/invalid-data-provider
-    #[DataProviderClosure(self::withParameter(...))]
-    public function testMethodWithParameter(int $number): void
     {
         $this->assertGreaterThan(0, $number);
     }
@@ -282,16 +292,6 @@ final class ClosureProviderTest extends TestCase
     // @mago-expect analysis:invalid-method-access
     #[DataProviderClosure(OtherClosureRows::privateRows(...))]
     public function testOtherPrivate(int $number): void
-    {
-        $this->assertGreaterThan(0, $number);
-    }
-
-    /**
-     * PHPUnit calls the closure without arguments, so the data of a method with a required parameter isn't checked.
-     */
-    // @mago-expect analysis:phpunit/invalid-data-provider
-    #[DataProviderClosure(OtherClosureRows::rowsFor(...))]
-    public function testOtherRequiredParameter(int $number): void
     {
         $this->assertGreaterThan(0, $number);
     }
@@ -360,6 +360,26 @@ final class ClosureProviderTest extends TestCase
     {
         // @mago-expect analysis:phpunit/data-provider-mismatch(1)
         return [['word']];
+    }
+
+    /**
+     * Data sets of a pure method.
+     *
+     * @pure
+     */
+    public static function pureRows(): array
+    {
+        return [[1]];
+    }
+
+    /**
+     * Numbers, which aren't data sets.
+     *
+     * @return list<int>
+     */
+    public static function plainNumbers(): array
+    {
+        return [1];
     }
 
     /**
@@ -543,6 +563,151 @@ final class ClosureProviderParentTest extends ClosureProviderBase
      */
     #[DataProviderClosure(parent::parentRows(...))]
     public function testParent(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+}
+
+// Corpus: PHPUnit 13.5 and later.
+/**
+ * Closures that PHPUnit can't use. PHPUnit 13.5 documents the closure's type,
+ * so they're reported by Mago.
+ */
+final class ClosureProviderSignatureTest extends TestCase
+{
+    // @mago-expect analysis:invalid-argument
+    #[DataProviderClosure(static function (int $first): array {
+        return [[$first]];
+    })]
+    public function testRequiredParameter(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    // @mago-expect analysis:invalid-argument
+    #[DataProviderClosure(static function (): int {
+        return 1;
+    })]
+    public function testNotIterable(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    // @mago-expect analysis:possibly-invalid-argument
+    #[DataProviderClosure(static function (): void {})]
+    public function testVoid(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    // @mago-expect analysis:invalid-argument
+    #[DataProviderClosure(ClosureProviderTest::withParameter(...))]
+    public function testMethodWithParameter(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * PHPUnit calls the closure without arguments, so the data of a method with a required parameter isn't checked.
+     */
+    // @mago-expect analysis:invalid-argument
+    #[DataProviderClosure(OtherClosureRows::rowsFor(...))]
+    public function testOtherRequiredParameter(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * A data set that isn't an array is reported twice: by Mago on the closure, and by the extension on the data set.
+     */
+    // @mago-expect analysis:invalid-argument
+    #[DataProviderClosure(static function (): array {
+        // @mago-expect analysis:phpunit/invalid-data-provider
+        return [1, 2];
+    })]
+    public function testReturnedScalarDataSets(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * Data sets returned by a call aren't read by the extension. Mago reports them by their type.
+     */
+    // @mago-expect analysis:invalid-argument
+    #[DataProviderClosure(static function (): array {
+        return ClosureProviderTest::plainNumbers();
+    })]
+    public function testDataSetsFromCall(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+}
+
+// Corpus: PHPUnit 13.4 and earlier.
+/**
+ * The same closures without the type documented by PHPUnit 13.5. They're
+ * reported by the extension.
+ */
+final class ClosureProviderOwnSignatureTest extends TestCase
+{
+    // @mago-expect analysis:phpunit/invalid-data-provider
+    #[DataProviderClosure(static function (int $first): array {
+        return [[$first]];
+    })]
+    public function testRequiredParameter(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    // @mago-expect analysis:phpunit/invalid-data-provider
+    #[DataProviderClosure(static function (): int {
+        return 1;
+    })]
+    public function testNotIterable(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    // @mago-expect analysis:phpunit/invalid-data-provider
+    #[DataProviderClosure(static function (): void {})]
+    public function testVoid(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    // @mago-expect analysis:phpunit/invalid-data-provider
+    #[DataProviderClosure(ClosureProviderTest::withParameter(...))]
+    public function testMethodWithParameter(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * PHPUnit calls the closure without arguments, so the data of a method with a required parameter isn't checked.
+     */
+    // @mago-expect analysis:phpunit/invalid-data-provider
+    #[DataProviderClosure(OtherClosureRows::rowsFor(...))]
+    public function testOtherRequiredParameter(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    #[DataProviderClosure(static function (): array {
+        // @mago-expect analysis:phpunit/invalid-data-provider
+        return [1, 2];
+    })]
+    public function testReturnedScalarDataSets(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    /**
+     * Data sets returned by a call aren't read by the extension, so they aren't checked.
+     */
+    #[DataProviderClosure(static function (): array {
+        return ClosureProviderTest::plainNumbers();
+    })]
+    public function testDataSetsFromCall(int $number): void
     {
         $this->assertGreaterThan(0, $number);
     }

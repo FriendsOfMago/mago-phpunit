@@ -52,6 +52,7 @@ use function sys_get_temp_dir;
 use function trim;
 use function unlink;
 use function usort;
+use function version_compare;
 
 use const FILE_IGNORE_NEW_LINES;
 use const JSON_THROW_ON_ERROR;
@@ -111,11 +112,12 @@ final class CorpusPins
      *
      * The analyzer pragmas are under `tests/corpus/src`. The linter pragmas
      * are under `tests/corpus/lint`, in one folder per rule, named after the
-     * rule's code without `phpunit/`. Cases written for another PHPUnit major
+     * rule's code without `phpunit/`. Cases written for another PHPUnit version
      * than the installed one are left out. A `// Corpus: PHPUnit N and later.`,
      * `N and earlier.` or `N only.` line above the `namespace` statement gates
-     * the whole file. The same line below it gates the next class-like
-     * declaration, with its comments and attributes.
+     * the whole file. N is a major such as `13`, or a minor such as `13.5`.
+     * The same line below it gates the next class-like declaration, with its
+     * comments and attributes.
      *
      * @param list<string> $arguments
      */
@@ -134,7 +136,7 @@ final class CorpusPins
         $copy = dirname(__DIR__) . '/.corpus-pins-' . (string) getmypid();
         try {
             self::copyTree($corpus, $copy);
-            self::dropOtherVersions($copy . '/src', (int) Version::series());
+            self::dropOtherVersions($copy . '/src', Version::series());
             $pragmas = [
                 ...self::neutralize($copy, relativeDirectory: 'src'),
                 ...self::neutralize($copy, relativeDirectory: 'lint'),
@@ -489,8 +491,8 @@ final class CorpusPins
     }
 
     /**
-     * Removes the cases written for another PHPUnit major than the installed
-     * one.
+     * Removes the cases written for another PHPUnit version than the
+     * installed one.
      *
      * A `// Corpus: PHPUnit N and later.`, `// Corpus: PHPUnit N and earlier.`
      * or `// Corpus: PHPUnit N only.` line above the `namespace` statement
@@ -499,7 +501,7 @@ final class CorpusPins
      * class is blanked from the start of the marker line to its closing brace,
      * so the lines after it keep their numbers.
      */
-    private static function dropOtherVersions(string $directory, int $installed): void
+    private static function dropOtherVersions(string $directory, string $installed): void
     {
         $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(
             $directory,
@@ -540,17 +542,20 @@ final class CorpusPins
     }
 
     /**
-     * Whether a gate like `11 and later` leaves its case out on the installed
-     * major.
+     * Whether a gate like `11 and later` or `13.5 and later` leaves its case
+     * out on the installed series, such as `13.5`.
+     *
+     * A gate with a major only is compared with the installed major.
      */
-    private static function isDropped(string $gate, int $installed): bool
+    private static function isDropped(string $gate, string $installed): bool
     {
         [$version, $form] = explode(' ', $gate, limit: 2);
+        $current = str_contains($version, '.') ? $installed : explode('.', $installed)[0];
 
         return match ($form) {
-            'and later' => (int) $version > $installed,
-            'and earlier' => (int) $version < $installed,
-            default => (int) $version !== $installed,
+            'and later' => version_compare($current, $version, '<'),
+            'and earlier' => version_compare($current, $version, '>'),
+            default => version_compare($current, $version, '!='),
         };
     }
 
@@ -577,19 +582,22 @@ final class CorpusPins
             }
 
             $depth += self::depthChange($token);
-            $matches = [];
-            if (
-                !$token->is(T_COMMENT)
-                || preg_match(
-                    '/^\/\/ Corpus: PHPUnit (\d+ (?:and later|and earlier|only))\.$/',
-                    trim($token->text),
-                    $matches,
-                ) !== 1
-            ) {
+            if (!$token->is(T_COMMENT) || !str_starts_with(trim($token->text), '// Corpus: PHPUnit')) {
                 continue;
             }
 
             $line = (string) $token->line;
+            $matches = [];
+            if (
+                preg_match(
+                    '/^\/\/ Corpus: PHPUnit (\d+(?:\.\d+)? (?:and later|and earlier|only))\.$/',
+                    trim($token->text),
+                    $matches,
+                ) !== 1
+            ) {
+                throw new RuntimeException("{$path}:{$line}: malformed version marker.");
+            }
+
             $newline = strrpos(substr($source, offset: 0, length: $token->pos), needle: "\n");
             $start = $newline === false ? 0 : $newline + 1;
 
