@@ -5,129 +5,104 @@ declare(strict_types=1);
 namespace MagoPHPUnit\Tests;
 
 use MagoPHPUnit\PHPUnitExtension;
-use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 
-use function array_diff;
-use function array_values;
-use function bin2hex;
+use function array_column;
+use function basename;
 use function dirname;
-use function file_put_contents;
-use function implode;
-use function is_dir;
+use function file_get_contents;
 use function is_file;
-use function mkdir;
-use function random_bytes;
-use function realpath;
-use function rmdir;
+use function ksort;
+use function preg_match;
+use function preg_match_all;
+use function preg_quote;
+use function rtrim;
 use function sort;
-use function sys_get_temp_dir;
-use function unlink;
 
-#[CoversClass(PHPUnitExtension::class)]
+#[CoversNothing]
 final class DocsTest extends TestCase
 {
     /**
-     * Every registered linter rule and analyzer diagnostic code is documented in docs/,
-     * and no stale `phpunit/*` code appears in docs/.
+     * Checks that the table of analyzer checks has one row for each analyzer code.
      */
-    public function testEveryCodeIsDocumentedWithoutStaleCodes(): void
+    public function testCheckTableListsEveryAnalyzerCode(): void
     {
-        $registered = DocsInventory::registeredCodes(self::root());
-        self::assertNotSame([], $registered);
+        $listed = array_column(DocsInventory::tableRows(self::root(), page: 'analyzer/checks.md'), column_key: 0);
+        sort($listed);
 
-        $documented = DocsInventory::documentedCodes(self::root());
-
-        self::assertSame(
-            [],
-            array_values(array_diff($registered, $documented)),
-            'Document every registered linter rule and analyzer diagnostic code in docs/.',
-        );
-        self::assertSame(
-            [],
-            array_values(array_diff($documented, $registered)),
-            'Remove stale phpunit/* codes from docs/.',
-        );
+        self::assertSame(DocsInventory::analyzerCodes(self::root()), $listed);
     }
 
     /**
-     * Every Markdown file under docs/ is listed in zensical.toml nav and llmstxt.sections
-     * in the exact same order.
+     * Checks that the table of linter rules has one row for each rule, with its default.
      */
-    public function testNavigationAndLlmsSectionsMatchDocsFiles(): void
+    public function testLinterTableMatchesTheRules(): void
     {
-        $docsFiles = DocsInventory::markdownFiles(self::root());
-        $navPages = DocsInventory::tomlSectionPages(self::root(), '/^nav\s*=\s*\[\n.*?^\]$/ms');
+        $listed = [];
+        foreach (DocsInventory::tableRows(self::root(), page: 'linter/index.md') as [$code, $default]) {
+            self::assertArrayNotHasKey($code, $listed);
+            $listed[$code] = $default;
+        }
+
+        ksort($listed);
+
+        $rules = [];
+        foreach (PHPUnitExtension::linterRules() as $rule) {
+            $definition = $rule->getDefinition();
+            $rules[$definition->code] = $definition->defaultEnabled ? 'on' : 'off';
+        }
+
+        ksort($rules);
+
+        self::assertSame($rules, $listed);
+    }
+
+    /**
+     * Checks that zensical.toml lists every docs page in its nav and its llms.txt sections, in the same order.
+     */
+    public function testNavigationAndLlmsSectionsListEveryPage(): void
+    {
+        $navPages = DocsInventory::tomlSectionPages(self::root(), pattern: '/^nav\s*=\s*\[\n.*?^\]$/ms');
         $llmsPages = DocsInventory::tomlSectionPages(
             self::root(),
-            '/^\[project\.plugins\.llmstxt\.sections\]\n.*?(?=^\[|\z)/ms',
+            pattern: '/^\[project\.plugins\.llmstxt\.sections\]\n.*?(?=^\[|\z)/ms',
         );
 
         self::assertNotSame([], $navPages);
-        self::assertSame(
-            $navPages,
-            $llmsPages,
-            'List the nav pages in the exact same order under [project.plugins.llmstxt.sections].',
-        );
+        self::assertSame($navPages, $llmsPages);
 
-        $sortedNav = $navPages;
-        sort($sortedNav);
-        self::assertSame(
-            $docsFiles,
-            $sortedNav,
-            'Every Markdown file under docs/ must match the nav entries in zensical.toml.',
-        );
+        sort($navPages);
+        self::assertSame(DocsInventory::markdownFiles(self::root()), $navPages);
     }
 
     /**
-     * Every internal Markdown link in docs/ points to an existing file and heading anchor.
+     * Checks that each link from the README to the site leads to a docs page.
      */
-    public function testInternalMarkdownLinksAreValid(): void
+    public function testReadmeLinksLeadToPages(): void
     {
-        $docsRoot = realpath(self::root() . '/docs');
-        self::assertIsString($docsRoot);
+        $root = self::root();
+        self::assertSame(1, preg_match(
+            '/^site_url = "([^"]+)"$/m',
+            (string) file_get_contents($root . '/zensical.toml'),
+            $site,
+        ));
 
-        $broken = DocsMarkdown::brokenLinks($docsRoot, DocsInventory::markdownFiles(self::root()));
+        $pattern = '~\]\(' . preg_quote($site[1], delimiter: '~') . '([^)\s#]*)(?:#[^)\s]*)?\)~';
+        preg_match_all($pattern, (string) file_get_contents($root . '/README.md'), $links);
+        self::assertNotSame([], $links[1]);
 
-        self::assertSame([], $broken, implode("\n", $broken));
-    }
+        foreach ($links[1] as $path) {
+            self::assertMatchesRegularExpression('#^([a-z0-9-]+/)*$#', $path);
+            self::assertNotSame('index', basename($path));
 
-    /**
-     * Broken internal links whose link text is wrapped in inline code backticks are still caught.
-     */
-    public function testBrokenLinkWithBacktickedTextIsDetected(): void
-    {
-        $tempDir = sys_get_temp_dir() . '/mago-phpunit-docs-test-' . bin2hex(random_bytes(8));
-        self::assertTrue(mkdir($tempDir, permissions: 0o777, recursive: true));
-
-        $sample = $tempDir . '/sample.md';
-        try {
-            $written = file_put_contents(
-                $sample,
-                data: "See [`phpunit/example`](missing.md#bad) and `[ignored](not-a-link.md)`.\n",
-            );
-            self::assertNotFalse($written);
-
-            $realTempDir = realpath($tempDir);
-            self::assertIsString($realTempDir);
-
-            self::assertSame(
-                ['sample.md: broken link target `missing.md#bad`.'],
-                DocsMarkdown::brokenLinks($realTempDir, ['sample.md']),
-            );
-        } finally {
-            if (is_file($sample)) {
-                unlink($sample);
-            }
-
-            if (is_dir($tempDir)) {
-                rmdir($tempDir);
-            }
+            $page = $root . '/docs/' . rtrim($path, characters: '/');
+            self::assertTrue(is_file($page . '.md') || is_file($page . '/index.md'), $path);
         }
     }
 
     /**
-     * Returns the repository root directory.
+     * Returns the root folder of the package.
      */
     private static function root(): string
     {

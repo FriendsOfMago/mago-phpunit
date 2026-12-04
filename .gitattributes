@@ -6,6 +6,8 @@
 /.gitignore export-ignore
 /Justfile export-ignore
 /codspeed.yml export-ignore
+/docs export-ignore
+/zensical.toml export-ignore
 /mago.toml export-ignore
 /phpunit.xml export-ignore
 /CONTRIBUTING.md export-ignore

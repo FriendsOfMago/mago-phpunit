@@ -9,23 +9,22 @@ edit_uri = "edit/main/docs/"
 nav = [
   { "Start" = [
     { "Overview" = "index.md" },
-    { "Install" = "setup/install.md" },
-    { "Configuration" = "setup/configuration.md" },
-    { "The worker" = "setup/worker.md" },
+    { "Setup" = "install.md" },
+    { "Compared with phpstan-phpunit" = "phpstan-phpunit.md" },
+    { "For extension authors" = "extension-authors.md" },
   ] },
   { "Analyzer" = [
-    { "All checks" = "analyzer/index.md" },
-    { "Assertions and narrowing" = "analyzer/assertions.md" },
-    { "Mocks and stubs" = "analyzer/mocks.md" },
-    { "Prophecy" = "analyzer/prophecy.md" },
-    { "Data providers and dependencies" = "analyzer/data-providers.md" },
-    { "Lifecycle, coverage, and attributes" = "analyzer/test-classes.md" },
-    { "Known limitations" = "analyzer/limitations.md" },
+    { "Fewer false reports" = "analyzer/index.md" },
+    { "Checks" = "analyzer/checks.md" },
+    { "Mock return values" = "analyzer/mock-return-values.md" },
+    { "Prophecy calls" = "analyzer/prophecy-calls.md" },
+    { "Data providers" = "analyzer/data-providers.md" },
+    { "Coverage" = "analyzer/coverage.md" },
   ] },
   { "Linter" = [
     { "Linter rules" = "linter/index.md" },
   ] },
-  { "Development" = "development.md" },
+  { "Known limitations" = "limitations.md" },
 ]
 
 [project.theme]
@@ -70,30 +69,27 @@ full_output = "llms-full.txt"
 [project.plugins.llmstxt.sections]
 "Start" = [
   "index.md",
-  "setup/install.md",
-  "setup/configuration.md",
-  "setup/worker.md",
+  "install.md",
+  "phpstan-phpunit.md",
+  "extension-authors.md",
 ]
 "Analyzer" = [
   "analyzer/index.md",
-  "analyzer/assertions.md",
-  "analyzer/mocks.md",
-  "analyzer/prophecy.md",
+  "analyzer/checks.md",
+  "analyzer/mock-return-values.md",
+  "analyzer/prophecy-calls.md",
   "analyzer/data-providers.md",
-  "analyzer/test-classes.md",
-  "analyzer/limitations.md",
+  "analyzer/coverage.md",
 ]
 "Linter" = [
   "linter/index.md",
 ]
-"Development" = [
-  "development.md",
+"Known limitations" = [
+  "limitations.md",
 ]
 
 [project.markdown_extensions]
 tables = {}
-admonition = {}
-pymdownx.details = {}
 toc.permalink = true
 pymdownx.highlight = {}
 pymdownx.inlinehilite = {}

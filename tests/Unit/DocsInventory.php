@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace MagoPHPUnit\Tests;
 
 use FilesystemIterator;
-use MagoPHPUnit\PHPUnitExtension;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
@@ -22,35 +21,21 @@ use function strlen;
 use function substr;
 
 /**
- * Collects extension rule codes, analyzer diagnostic codes, and documentation page lists.
- *
- * @mago-expect lint:kan-defect
+ * Reads the issue codes, the docs pages and the site navigation for DocsTest.
  */
 final class DocsInventory
 {
     /**
-     * Returns all registered linter rule codes and analyzer diagnostic codes, sorted.
+     * Returns the analyzer codes declared in src/Analyzer or pinned in the corpus, sorted.
      *
      * @return list<string>
      */
-    public static function registeredCodes(string $root): array
+    public static function analyzerCodes(string $root): array
     {
-        $codes = [];
-        foreach (PHPUnitExtension::create()->linterRules as $rule) {
-            $codes[] = $rule->getDefinition()->code;
-        }
-
-        foreach (self::filesWithExtension($root . '/src/Analyzer', '.php') as $file) {
-            $matches = [];
-            preg_match_all(
-                "/public const [A-Z_]*CODE\s*=\s*'([a-z0-9-]+)';/",
-                (string) file_get_contents($file),
-                $matches,
-            );
-            foreach ($matches[1] as $code) {
-                $codes[] = 'phpunit/' . $code;
-            }
-        }
+        $codes = [
+            ...self::matches($root . '/src/Analyzer', pattern: "/const [A-Z_]*CODE = '([a-z0-9-]+)';/"),
+            ...self::matches($root . '/tests/corpus', pattern: '/analysis:phpunit\/([a-z0-9-]+)/'),
+        ];
 
         $codes = array_values(array_unique($codes));
         sort($codes);
@@ -59,34 +44,29 @@ final class DocsInventory
     }
 
     /**
-     * Returns all distinct `phpunit/*` codes referenced across docs/, sorted.
+     * Returns the first two cells of each table row of a docs page that starts with a code.
      *
-     * @return list<string>
+     * @return list<array{string, string}>
      */
-    public static function documentedCodes(string $root): array
+    public static function tableRows(string $root, string $page): array
     {
-        $docsRoot = $root . '/docs/';
-        $codes = [];
-        foreach (self::markdownFiles($root) as $relative) {
-            $matches = [];
-            preg_match_all(
-                '/(?<![a-z0-9_\/-])phpunit\/[a-z0-9-]+(?![a-z0-9_\/-])/',
-                (string) file_get_contents($docsRoot . $relative),
-                $matches,
-            );
-            foreach ($matches[0] as $code) {
-                $codes[] = $code;
-            }
+        preg_match_all(
+            '/^\| `(phpunit\/[a-z0-9-]+)` \| ([^|]+) \|/m',
+            (string) file_get_contents($root . '/docs/' . $page),
+            $matches,
+            flags: PREG_SET_ORDER,
+        );
+
+        $rows = [];
+        foreach ($matches as $match) {
+            $rows[] = [$match[1], $match[2]];
         }
 
-        $codes = array_values(array_unique($codes));
-        sort($codes);
-
-        return $codes;
+        return $rows;
     }
 
     /**
-     * Returns all Markdown page paths relative to docs/, sorted.
+     * Returns the Markdown pages under docs/, relative to it, sorted.
      *
      * @return list<string>
      */
@@ -94,7 +74,7 @@ final class DocsInventory
     {
         $docsRoot = $root . '/docs/';
         $files = [];
-        foreach (self::filesWithExtension($docsRoot, '.md') as $path) {
+        foreach (self::files($docsRoot, suffix: '.md') as $path) {
             $files[] = substr($path, offset: strlen($docsRoot));
         }
 
@@ -104,38 +84,53 @@ final class DocsInventory
     }
 
     /**
-     * Returns page paths listed inside the matched section of zensical.toml, in order.
+     * Returns the pages listed in the matched section of zensical.toml, in order.
      *
-     * Strips TOML `#` comments outside quoted strings before scanning.
+     * The `#` comments outside quoted strings are dropped first.
      *
      * @return list<string>
      */
     public static function tomlSectionPages(string $root, string $pattern): array
     {
-        $raw = (string) file_get_contents($root . '/zensical.toml');
         $clean = (string) preg_replace(
             '/("(?:\\\\.|[^"\\\\])*"|\'[^\']*\')|#[^\n]*/',
             replacement: '$1',
-            subject: $raw,
+            subject: (string) file_get_contents($root . '/zensical.toml'),
         );
 
-        $section = [];
         if (preg_match($pattern, $clean, $section) !== 1) {
             return [];
         }
 
-        $matches = [];
         preg_match_all('/"([a-z0-9\/-]+\.md)"/', $section[0], $matches);
 
-        return array_values($matches[1]);
+        return $matches[1];
     }
 
     /**
-     * Lists all files under a directory whose filename ends with the given suffix.
+     * Returns each code matched by the pattern in the PHP files under a folder, with the `phpunit/` prefix.
      *
      * @return list<string>
      */
-    private static function filesWithExtension(string $directory, string $suffix): array
+    private static function matches(string $directory, string $pattern): array
+    {
+        $codes = [];
+        foreach (self::files($directory, suffix: '.php') as $file) {
+            preg_match_all($pattern, (string) file_get_contents($file), $found);
+            foreach ($found[1] as $code) {
+                $codes[] = 'phpunit/' . $code;
+            }
+        }
+
+        return $codes;
+    }
+
+    /**
+     * Returns the files under a directory whose name ends with the suffix, sorted.
+     *
+     * @return list<string>
+     */
+    private static function files(string $directory, string $suffix): array
     {
         $files = [];
         $entries = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(
