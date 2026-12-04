@@ -1,13 +1,22 @@
+---
+description: The cases that aren't checked by the PHPUnit extension for Mago, are checked only in part, or are reported though the code works.
+---
+
 # Known limitations
 
 These cases aren't checked, are checked only in part, or are reported though the code works.
 
-PHPUnit:
+## PHPUnit
+
+See [Types and narrowing](analyzer/index.md#assertions).
 
 - On PHPUnit 10, an object checked by `assertEmpty()` is narrowed to `never`. Mago applies the
   `@psalm-assert empty` tag of PHPUnit 10, and an extension can't replace it.
 
-Mocks:
+## Mocks
+
+See [Types and narrowing](analyzer/index.md#mocks), [Checks](analyzer/checks.md) and
+[Mock return values](analyzer/mock-return-values.md).
 
 - A builder returned by a helper, passed as a parameter, or read from a property in another method
   or after a call to another method of the test doesn't have the double in its type. Its method
@@ -16,7 +25,7 @@ Mocks:
   name of a builder kept in a variable can be set through another reference, such as a helper.
 - For a legacy `Foo|MockObject` double, the method name isn't checked after `expects()`, and the
   return values aren't checked when its builder is kept in a variable.
-- A protected method isn't reported by `mock-undefined-method` in a file that calls
+- A protected method isn't reported by `phpunit/mock-undefined-method` in a file that calls
   `getMockBuilder()`, `createPartialMock()`, `onlyMethods()`, `getMockForTrait()` or
   `getMockForAbstractClass()`, since the double may be built with one of them in a helper. On
   PHPUnit 10 and 11, a missing method isn't reported in a file that calls `addMethods()`,
@@ -26,13 +35,16 @@ Mocks:
 - Before PHPUnit 13.3, a hook name can get a wrong result for a property that's read by its hook
   only inside a closure, or through `$this->{'name'}`.
 - A trait method made protected or private in a class's `use` block, as in
-  `use T { m as protected; }` or `n as protected m;`, isn't reported by `mock-undefined-method`.
-  Mago's metadata doesn't have the visibility set in the `use` block.
+  `use T { m as protected; }` or `n as protected m;`, isn't reported by
+  `phpunit/mock-undefined-method`. Mago's metadata doesn't have the visibility set in the `use`
+  block.
 - A first-class callable or a partial application of `expects()` or `method()` on a value typed
   `X|MockObject`, such as `$double->expects(...)`, is reported by Mago as a missing method of `X`.
   Unlike a direct call, it's checked against `X` alone.
 
-Prophecy:
+## Prophecy
+
+See [Prophecy calls](analyzer/prophecy-calls.md).
 
 - A `MethodProphecy` read from a property or an array element, returned by a helper, passed as a
   parameter or typed by a `@var` tag isn't checked. Neither is a variable set to the
@@ -42,16 +54,19 @@ Prophecy:
   that point.
 - The calls on `ObjectProphecy<A>|ObjectProphecy<B>` aren't checked when the two classes have
   different methods of that name.
-- A docblock type that depends on a template, a type alias, a class constant or a conditional
-  type is only checked against its native type. The extension doesn't get the
+- A docblock type that depends on a template, a type alias, a class constant, a conditional type or
+  a type such as `key-of<>` is only checked against its native type. The extension doesn't get the
   template arguments of a class, such as `User` in `@extends Repository<User>`.
+- A prophecy documented without its class, such as `@var ObjectProphecy`, isn't checked.
 
-Lifecycle methods:
+## Lifecycle methods
 
-- A property set by a lifecycle method from a trait is reported as `uninitialized-property`, or as
-  `missing-constructor` when the trait declares it, unless the trait is declared above the class in
-  the same file. So is a property set by a parent's lifecycle method through a method of the test
-  class.
+See [Types and narrowing](analyzer/index.md#lifecycle-methods).
+
+- With Mago's `check-property-initialization` setting on, a property set by a lifecycle method from
+  a trait is reported as `uninitialized-property`, or as `missing-constructor` when the trait
+  declares it, unless the trait is declared above the class in the same file. So is a property set
+  by a parent's lifecycle method through a method of the test class.
 - A readonly property written by two lifecycle methods, such as `setUp()` and a `#[Before]`
   method, isn't reported, though the second write throws. The order of the lifecycle methods isn't
   checked either.
@@ -59,7 +74,9 @@ Lifecycle methods:
   method counts as set, while Mago reports the same code in `setUp()`. A readonly property set by
   such a method through another method is reported as `possibly-invalid-property-write`.
 
-Data providers:
+## Data providers
+
+See [Data providers](analyzer/data-providers.md).
 
 - A provider in a file that isn't analyzed, such as one under `includes`, isn't checked.
 - An array of data sets appended in a loop without a key, as in `$rows[] = [$value];`, isn't
@@ -78,7 +95,9 @@ Data providers:
 - For a test from another file with a `#[Depends]` attribute or a similar one, missing values and
   data sets with string keys aren't reported.
 
-Linter rules:
+## Linter rules
+
+See [Linter rules](linter/index.md).
 
 - The `phpunit/prefer-test-attribute` fix doesn't rename a declaration of the method in an
   interface or a parent class. It doesn't check the names of methods from a parent class or a
@@ -92,3 +111,5 @@ Linter rules:
   override.
 - A class that isn't a test but has a parent class is checked. A linter rule only gets the file's
   syntax, so the parent class isn't known.
+- A test method named `test` alone, or `test` followed by a lowercase letter or a digit, such as
+  `testing()`, isn't checked by the assertion rules, though PHPUnit runs it.

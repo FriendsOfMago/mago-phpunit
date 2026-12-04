@@ -1,4 +1,11 @@
+---
+description: Install the PHPUnit extension for Mago and add its worker to mago.toml.
+---
+
 # Setup
+
+The extension needs PHP 8.1 or later, Mago 1.63.0 or a later 1.x release, and PHPUnit 10.5, 11.5,
+12 or 13. Prophecy is supported through `phpspec/prophecy-phpunit` 2.
 
 ```sh
 composer require --dev friendsofmago/mago-phpunit
@@ -31,3 +38,6 @@ Then run `vendor/bin/mago analyze` and `vendor/bin/mago lint` as usual.
 
 The worker path is relative to the project root. The `-d` options turn off Xdebug and pcov in the
 worker, since both slow it down. PHP ignores each option when Xdebug or pcov isn't installed.
+
+The [checks](analyzer/checks.md) and the [linter rules](linter/index.md) are listed with what they
+report, and with how to turn one off.

@@ -33,6 +33,9 @@ turned on or off to match.
 
 ## Setup
 
+The extension needs PHP 8.1 or later, Mago 1.63.0 or a later 1.x release, and PHPUnit 10.5, 11.5,
+12 or 13. Prophecy is supported through `phpspec/prophecy-phpunit` 2.
+
 ```sh
 composer require --dev friendsofmago/mago-phpunit
 ```
@@ -65,22 +68,26 @@ Then run `vendor/bin/mago analyze` and `vendor/bin/mago lint` as usual.
 The worker path is relative to the project root. The `-d` options turn off Xdebug and pcov in the
 worker, since both slow it down. PHP ignores each option when Xdebug or pcov isn't installed.
 
+The [checks](https://friendsofmago.github.io/mago-phpunit/analyzer/checks/) and the
+[linter rules](https://friendsofmago.github.io/mago-phpunit/linter/) are listed with what they report, and with how to
+turn one off.
+
 ## Documentation
 
 The documentation is at [friendsofmago.github.io/mago-phpunit](https://friendsofmago.github.io/mago-phpunit/):
 
-- [Fewer false reports](https://friendsofmago.github.io/mago-phpunit/analyzer/):
+- [Types and narrowing](https://friendsofmago.github.io/mago-phpunit/analyzer/):
   the types added by the extension for assertions, mocks, Prophecy and lifecycle methods.
 - [Checks](https://friendsofmago.github.io/mago-phpunit/analyzer/checks/):
-  the analyzer checks and how to turn them off, with the details of
+  the analyzer checks and how to turn one off, with the details of
   [mock return values](https://friendsofmago.github.io/mago-phpunit/analyzer/mock-return-values/),
   [Prophecy calls](https://friendsofmago.github.io/mago-phpunit/analyzer/prophecy-calls/),
   [data providers](https://friendsofmago.github.io/mago-phpunit/analyzer/data-providers/) and
   [coverage](https://friendsofmago.github.io/mago-phpunit/analyzer/coverage/).
 - [Linter rules](https://friendsofmago.github.io/mago-phpunit/linter/):
   the PHPUnit rules of Mago's linter, with their fixes.
-- [Compared with phpstan-phpunit](https://friendsofmago.github.io/mago-phpunit/phpstan-phpunit/).
 - [Known limitations](https://friendsofmago.github.io/mago-phpunit/limitations/).
+- [Compared with phpstan-phpunit](https://friendsofmago.github.io/mago-phpunit/phpstan-phpunit/).
 - [For extension authors](https://friendsofmago.github.io/mago-phpunit/extension-authors/):
   running these checks in another extension's worker.
 
