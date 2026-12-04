@@ -3,6 +3,7 @@
          cacheDirectory=".phpunit.cache"
          colors="true"
          failOnRisky="true"
+         failOnWarning="true"
          requireCoverageMetadata="true">
     <testsuites>
         <testsuite name="Mago PHPUnit">

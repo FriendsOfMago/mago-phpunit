@@ -64,3 +64,18 @@ against `main` are posted on the pull request by CodSpeed.
 `codspeed auth login` and runs on Ubuntu or Debian. Without an account, time one of the commands
 with [hyperfine](https://github.com/sharkdp/hyperfine), such as
 `hyperfine -N 'benchmarks/mago.sh analyze --reporting-format count'`.
+
+## Docs
+
+The docs site is built from `docs/` by [Zensical](https://zensical.org), with the settings in
+`zensical.toml`. `just docs` serves it on http://127.0.0.1:8000 and reloads on each change.
+`just docs-build` builds it into `site/` and fails on a broken link or anchor. Both recipes install
+Zensical into `.venv` first, which needs Python 3.
+
+`DocsTest` checks that each analyzer code has a row in the table of `docs/analyzer/checks.md`, that
+each linter rule has a row with its default in `docs/linter/index.md`, and that each page is listed
+in the nav and the `llms.txt` sections of `zensical.toml`. It also checks that each link from the
+README to the site leads to a page.
+
+The Docs workflow builds the site on every pull request, and on pushes to `main` and release tags. A
+release tag deploys it to GitHub Pages. To deploy the docs of `main` without a release, run the workflow by hand on `main`.
