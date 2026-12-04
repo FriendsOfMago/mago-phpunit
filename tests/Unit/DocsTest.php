@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 
 use function array_column;
+use function array_map;
 use function basename;
 use function dirname;
 use function file_get_contents;
@@ -17,8 +18,11 @@ use function ksort;
 use function preg_match;
 use function preg_match_all;
 use function preg_quote;
+use function preg_replace;
 use function rtrim;
 use function sort;
+use function substr;
+use function trim;
 
 #[CoversNothing]
 final class DocsTest extends TestCase
@@ -99,6 +103,65 @@ final class DocsTest extends TestCase
             $page = $root . '/docs/' . rtrim($path, characters: '/');
             self::assertTrue(is_file($page . '.md') || is_file($page . '/index.md'), $path);
         }
+    }
+
+    /**
+     * Checks that the README's intro and setup are the same as on the Overview and Setup pages.
+     */
+    public function testReadmeHasTheSameIntroAndSetupAsTheSite(): void
+    {
+        $readme = self::plain((string) file_get_contents(self::root() . '/README.md'));
+
+        self::assertStringContainsString(self::pageBody('index.md'), $readme);
+        self::assertSame(1, preg_match('/ ## Setup (.*?) ## /', $readme, $setup));
+        self::assertSame(self::pageBody('setup.md'), $setup[1]);
+    }
+
+    /**
+     * Checks that each analyzer code of the extension is written with its `phpunit/` prefix in the docs and the README.
+     *
+     * The linter codes aren't checked. Mago's built-in rules have the same names without the prefix.
+     */
+    public function testAnalyzerCodesHaveTheirPrefix(): void
+    {
+        $codes = DocsInventory::analyzerCodes(self::root());
+        $files = array_map(
+            static fn(string $page): string => 'docs/' . $page,
+            DocsInventory::markdownFiles(self::root()),
+        );
+        $files[] = 'README.md';
+        foreach ($files as $file) {
+            $text = (string) file_get_contents(self::root() . '/' . $file);
+            foreach ($codes as $code) {
+                $name = preg_quote(substr($code, offset: 8), delimiter: '/');
+                self::assertSame(
+                    0,
+                    preg_match("/`{$name}`|\"{$name}\"|analysis:{$name}\\b/", $text),
+                    "{$file} has {$name} without the prefix.",
+                );
+            }
+        }
+    }
+
+    /**
+     * Returns the text of a docs page after its title, up to its first section, as plain text.
+     */
+    private static function pageBody(string $page): string
+    {
+        $text = (string) file_get_contents(self::root() . '/docs/' . $page);
+        self::assertSame(1, preg_match('/^# .*?\n(.*?)(?:\n## |\z)/ms', $text, $body));
+
+        return self::plain($body[1]);
+    }
+
+    /**
+     * Returns Markdown without link targets and with one space for each run of whitespace.
+     */
+    private static function plain(string $markdown): string
+    {
+        $text = (string) preg_replace('/\]\([^)]*\)/', replacement: ']', subject: $markdown);
+
+        return trim((string) preg_replace('/\s+/', replacement: ' ', subject: $text));
     }
 
     /**

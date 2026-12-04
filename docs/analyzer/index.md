@@ -1,4 +1,8 @@
-# Fewer false reports
+---
+description: The types added by the PHPUnit extension for Mago, for assertions, mocks, Prophecy and lifecycle methods.
+---
+
+# Types and narrowing
 
 Mago tracks the type of every value through the code. After `assertNotNull($user)`, for example,
 `$user` has a type without `null`, so a later `$user->getName()` isn't reported. This is called
@@ -29,8 +33,8 @@ These assertions narrow their value in a way that depends on another argument:
 | `assertJson($text)` | is a non-empty string, when the value is typed as a string, `mixed`, `null` or `false` |
 
 A value of another type, such as `int|string`, isn't narrowed, since PHP converts it to a string in
-a file without strict types. A `mixed` value is narrowed, which assumes the file has strict types:
-the extension can't see whether it does.
+a file without strict types. A `mixed` value is narrowed as if the file had strict types. The
+`strict_types` setting of the file isn't available to the extension.
 
 On PHPUnit 10, `assertContainsOnlyInstancesOf(Foo::class, $values)` and `assertIsList($value)`
 narrow too. Later versions have their own `@phpstan-assert` tags for them, and Mago reads those.
@@ -54,7 +58,8 @@ plain `MockObject`, since a docblock can't build a type from a list of class nam
 the interfaces then look missing. With the extension,
 `createMockForIntersectionOfInterfaces([A::class, B::class])` returns `MockObject&A&B`, and
 `createStubForIntersectionOfInterfaces()` returns `Stub&A&B`, when the interfaces are listed in a
-literal array. A list rejected by PHPUnit is reported, and the call keeps PHPUnit's return type.
+literal array. A list rejected by PHPUnit is reported as `phpunit/mock-invalid-intersection`, and
+the call keeps PHPUnit's return type.
 
 **Trait mocks.** On PHPUnit 10 and 11, `getMockForTrait()` and `getObjectForTrait()` are declared
 as returning a plain `MockObject` or `object`, since a trait can't be a type in PHP. The trait's
@@ -128,8 +133,9 @@ protected function createMailer(): void
 }
 ```
 
-Without the extension, `$mailer` is reported as `uninitialized-property`, and a readonly property
-set in `setUp()` is reported as `possibly-invalid-property-write`.
+With Mago's `check-property-initialization` setting on (under `[analyzer]`), `$mailer` is reported
+as `uninitialized-property` without the extension. The setting is off by default. A readonly
+property set in `setUp()` is reported as `possibly-invalid-property-write` without the extension.
 
 On PHPUnit 10 and 11, the methods with a `@before`, `@after`, `@preCondition` or `@postCondition`
 tag are run the same way. Mago can't register a method by its tag, so the extension marks the tagged
@@ -141,21 +147,7 @@ readonly property set by the tagged method itself.
 The `#[Before]`, `#[After]`, `#[PreCondition]` and `#[PostCondition]` methods are called by
 PHPUnit, so a private or protected one in a final class isn't reported as `unused-method`.
 
-These hook methods are reported as `phpunit/invalid-hook-method`. A hook method that PHPUnit skips
-without a warning is reported as a warning, and one that makes PHPUnit report an error as an error:
-
-- A `#[BeforeClass]` or `#[AfterClass]` method that isn't static, as a warning. PHPUnit skips it.
-- A private hook method of an abstract class, as a warning. It isn't run for the tests of the
-  subclasses.
-- Another static `#[BeforeClass]` or `#[AfterClass]` method that isn't public, as an error. PHPUnit
-  reports an error for the class instead of running it.
-- A private `#[Before]`, `#[After]`, `#[PreCondition]` or `#[PostCondition]` method of a class that
-  isn't abstract, on PHPUnit 13.1 and earlier, as an error. Each test fails with an error there.
-  PHPUnit 13.2 and later run it for the tests of that class.
-
-The matching tags of PHPUnit 10 and 11, such as `@beforeClass`, are checked the same way. A hook
-method declared in a trait isn't checked. A private hook method of a test class that isn't abstract
-isn't run for the tests of its subclasses either, and that isn't reported.
+The hook methods are checked too, as listed under [Hook methods](checks.md#hook-methods).
 
 ## Exceptions
 

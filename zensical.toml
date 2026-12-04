@@ -9,12 +9,10 @@ edit_uri = "edit/main/docs/"
 nav = [
   { "Start" = [
     { "Overview" = "index.md" },
-    { "Setup" = "install.md" },
-    { "Compared with phpstan-phpunit" = "phpstan-phpunit.md" },
-    { "For extension authors" = "extension-authors.md" },
+    { "Setup" = "setup.md" },
   ] },
   { "Analyzer" = [
-    { "Fewer false reports" = "analyzer/index.md" },
+    { "Types and narrowing" = "analyzer/index.md" },
     { "Checks" = "analyzer/checks.md" },
     { "Mock return values" = "analyzer/mock-return-values.md" },
     { "Prophecy calls" = "analyzer/prophecy-calls.md" },
@@ -24,7 +22,11 @@ nav = [
   { "Linter" = [
     { "Linter rules" = "linter/index.md" },
   ] },
-  { "Known limitations" = "limitations.md" },
+  { "More" = [
+    { "Known limitations" = "limitations.md" },
+    { "Compared with phpstan-phpunit" = "phpstan-phpunit.md" },
+    { "For extension authors" = "extension-authors.md" },
+  ] },
 ]
 
 [project.theme]
@@ -69,9 +71,7 @@ full_output = "llms-full.txt"
 [project.plugins.llmstxt.sections]
 "Start" = [
   "index.md",
-  "install.md",
-  "phpstan-phpunit.md",
-  "extension-authors.md",
+  "setup.md",
 ]
 "Analyzer" = [
   "analyzer/index.md",
@@ -84,8 +84,10 @@ full_output = "llms-full.txt"
 "Linter" = [
   "linter/index.md",
 ]
-"Known limitations" = [
+"More" = [
   "limitations.md",
+  "phpstan-phpunit.md",
+  "extension-authors.md",
 ]
 
 [project.markdown_extensions]

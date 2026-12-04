@@ -74,8 +74,10 @@ Zensical into `.venv` first, which needs Python 3.
 
 `DocsTest` checks that each analyzer code has a row in the table of `docs/analyzer/checks.md`, that
 each linter rule has a row with its default in `docs/linter/index.md`, and that each page is listed
-in the nav and the `llms.txt` sections of `zensical.toml`. It also checks that each link from the
-README to the site leads to a page.
+in the nav and the `llms.txt` sections of `zensical.toml`. It also checks that the codes of the
+extension are written with their `phpunit/` prefix, that each link from the README to the site leads
+to a page, and that the README's intro and setup are the same as on the Overview and Setup pages.
 
-The Docs workflow builds the site on every pull request, and on pushes to `main` and release tags. A
-release tag deploys it to GitHub Pages. To deploy the docs of `main` without a release, run the workflow by hand on `main`.
+The Docs workflow builds the site on every pull request and release tag. A release tag also deploys
+it to GitHub Pages, so the docs on the site are for the release installed by Composer. To deploy a
+release again, run the workflow by hand on its tag.

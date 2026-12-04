@@ -1,3 +1,7 @@
+---
+description: A Mago extension for PHPUnit and Prophecy, with the types, checks and linter rules of phpstan-phpunit and more.
+---
+
 # PHPUnit extension for Mago
 
 `friendsofmago/mago-phpunit` is a [Mago](https://mago.carthage.software) extension for PHPUnit and
@@ -21,3 +25,12 @@ PHPUnit 10.5, 11.5, 12 and 13 are supported, and so is Prophecy. The extension n
 later and Mago 1.63.0 or a later 1.x release. The PHPUnit version is detected from the PHPUnit
 classes in `vendor`. Checks that only apply to some versions, such as the annotation checks, are
 turned on or off to match.
+
+## Where to start
+
+- [Setup](setup.md): installing the extension and the settings in `mago.toml`.
+- [Types and narrowing](analyzer/index.md): the types added by the extension for assertions,
+  mocks, Prophecy and lifecycle methods.
+- [Checks](analyzer/checks.md): the analyzer checks, and how to turn one off.
+- [Linter rules](linter/index.md): the PHPUnit rules of Mago's linter, with their fixes.
+- [Known limitations](limitations.md): the cases that aren't checked, or are checked only in part.
