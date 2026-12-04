@@ -123,6 +123,43 @@ final class MockUnionsTest extends TestCase
     }
 
     /**
+     * A static call isn't a mock call, since a double is an object. Mago reports the missing method.
+     */
+    public function testStaticCall(): void
+    {
+        // @mago-expect analysis:non-existent-method
+        Thing::expects($this->once());
+        // @mago-expect analysis:non-existent-method
+        Thing::method('onlyOnThing');
+        // @mago-expect analysis:non-existent-method
+        static::expects($this->once());
+    }
+
+    /**
+     * A first-class callable isn't a mock call. Mago reports the missing method, on a union too.
+     * On a plain type the callable is `never`, so the argument gets `no-value`.
+     */
+    public function testFirstClassCallable(): void
+    {
+        // @mago-expect analysis:non-existent-method
+        // @mago-expect analysis:no-value
+        self::keep($this->plain->expects(...));
+        // @mago-expect analysis:non-existent-method
+        // @mago-expect analysis:no-value
+        self::keep($this->plain->method(...));
+        // @mago-expect analysis:non-existent-method
+        self::keep($this->thing->expects(...));
+    }
+
+    /**
+     * Takes a first-class callable, so the call isn't an unused statement.
+     */
+    private static function keep(\Closure $closure): void
+    {
+        unset($closure);
+    }
+
+    /**
      * A wrong object argument to `expects()` on a union is reported once, by
      * Mago, against `MockObject::expects()`. The rest of the chain keeps its
      * type, so `method()` isn't reported. A quoted method name is reported

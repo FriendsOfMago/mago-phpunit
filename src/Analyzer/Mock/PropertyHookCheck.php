@@ -61,14 +61,18 @@ final class PropertyHookCheck
     ): ?string {
         $type = implode('&', $classes);
         $message = null;
-        foreach (DoubledProperties::declaring($context->codebase, $classes, $property) as $index => $metadata) {
-            if ($metadata === null) {
-                continue;
-            }
+        foreach (DoubledProperties::declaring($context->codebase, $classes, $property) as $found) {
+            foreach ($found as $index => $metadata) {
+                if ($metadata === null) {
+                    continue;
+                }
 
-            $message = self::reason($context, $classes[$index], $metadata, $hook, $type);
-            if ($message === null) {
-                return null;
+                $reason = self::reason($context, $classes[$index], $metadata, $hook, $type);
+                if ($reason === null) {
+                    return null;
+                }
+
+                $message ??= $reason;
             }
         }
 
