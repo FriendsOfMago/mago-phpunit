@@ -44,6 +44,22 @@ final class PHPUnitFeatures
     }
 
     /**
+     * Whether `#[DataProviderClosure]` has a docblock type for its closure.
+     *
+     * PHPUnit 13.5 and later type it as `Closure(): iterable<array-key, array<mixed>>`.
+     * Mago checks the closure against that type then.
+     */
+    public static function typesProviderClosures(Codebase $codebase): bool
+    {
+        $parameters = $codebase->getMethod(
+            'PHPUnit\Framework\Attributes\DataProviderClosure',
+            '__construct',
+        )?->parameters ?? [];
+
+        return ($parameters[0]->type->fromDocblock ?? false) === true;
+    }
+
+    /**
      * Whether PHPUnit parses annotations such as `@dataProvider`. PHPUnit 12
      * removed annotation support along with its annotation parser.
      */

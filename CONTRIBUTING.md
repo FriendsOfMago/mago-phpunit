@@ -23,14 +23,15 @@ PHPUnit and Prophecy installed by Composer, with `@mago-expect` comments for the
 `just test-corpus` runs a real worker on a copy of the corpus. `tests/Tools/CorpusPins.php` then
 checks that each issue starts on a line covered by its `@mago-expect` comment.
 
-A case for some PHPUnit majors only is marked with one of these lines:
+A case for some PHPUnit versions only is marked with one of these lines:
 
 ```php
 // Corpus: PHPUnit 12 and later.
 // Corpus: PHPUnit 11 and earlier.
 // Corpus: PHPUnit 13 only.
+// Corpus: PHPUnit 13.5 and later.
 ```
 
-The case is left out on the other majors. A marker above the `namespace` statement applies to the
-whole file. A marker below it applies to the next class, interface, trait or enum, and needs a
-blank line above it.
+The case is left out on the other versions. A major such as `13` covers each of its minor
+versions. A marker above the `namespace` statement applies to the whole file. A marker below it
+applies to the next class, interface, trait or enum, and needs a blank line above it.

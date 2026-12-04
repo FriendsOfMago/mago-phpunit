@@ -39,12 +39,18 @@ final class ClosureProviderCheck
      * makes the test error out. PHPUnit also fails the test when the result
      * isn't an array or a `Traversable`. A first-class callable such as
      * `self::cases(...)` or `Rows::cases(...)` must name a static method.
+     *
+     * When PHPUnit documents the closure's type, Mago itself reports a
+     * required parameter and a result that isn't iterable, so only the
+     * method that isn't static is checked here.
      */
     public static function check(TestClass $test): void
     {
         if (!PHPUnitFeatures::hasClosureProviders($test->codebase)) {
             return;
         }
+
+        $typed = PHPUnitFeatures::typesProviderClosures($test->codebase);
 
         $closures = [];
         foreach ($test->methods() as $method) {
@@ -78,7 +84,11 @@ final class ClosureProviderCheck
         foreach ($closures as $index => [, $where, $callable]) {
             $atomic = $types[$index]->atomicTypes[0] ?? null;
             $signature = $atomic instanceof CallableType ? $atomic->signature : null;
-            if (self::reportSignature($test, $where, $callable, $signature) || $signature?->returnType === null) {
+            if (
+                self::reportSignature($test, $where, $callable, $signature, $typed)
+                || $typed
+                || $signature?->returnType === null
+            ) {
                 continue;
             }
 
@@ -113,12 +123,14 @@ final class ClosureProviderCheck
      * returns whether one was reported.
      *
      * @param array{?string, string}|null $callable The class and the method named by a first-class callable.
+     * @param bool $typed Whether Mago checks the closure against PHPUnit's documented type.
      */
     private static function reportSignature(
         TestClass $test,
         SourceLocation $where,
         ?array $callable,
         ?CallableSignature $signature,
+        bool $typed,
     ): bool {
         [$class, $name] = $callable ?? [null, ''];
         $method = $callable === null ? null : DataProviderCheck::provider($test, $class ?? $test->class->name, $name);
@@ -134,6 +146,10 @@ final class ClosureProviderCheck
             );
 
             return true;
+        }
+
+        if ($typed) {
+            return false;
         }
 
         foreach ($signature->parameters ?? [] as $parameter) {

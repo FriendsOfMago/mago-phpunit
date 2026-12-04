@@ -4,7 +4,7 @@
 [![Packagist version](https://img.shields.io/packagist/v/friendsofmago/mago-phpunit)](https://packagist.org/packages/friendsofmago/mago-phpunit)
 [![Downloads](https://img.shields.io/packagist/dt/friendsofmago/mago-phpunit)](https://packagist.org/packages/friendsofmago/mago-phpunit)
 [![PHP](https://img.shields.io/badge/PHP-%5E8.1-777BB4?logo=php&logoColor=white)](composer.json)
-[![Mago](https://img.shields.io/badge/Mago-%5E1.62.0-F26B3A)](https://mago.carthage.software)
+[![Mago](https://img.shields.io/badge/Mago-%5E1.63.0-F26B3A)](https://mago.carthage.software)
 [![PHPUnit](https://img.shields.io/badge/PHPUnit-10.5%20%7C%2011.5%20%7C%2012%20%7C%2013-3C9CD7)](composer.json)
 [![License](https://img.shields.io/github/license/FriendsOfMago/mago-phpunit)](LICENSE)
 
@@ -26,7 +26,7 @@ $mailer->method('sendLater');
 ```
 
 PHPUnit 10.5, 11.5, 12 and 13 are supported, and so is Prophecy. The extension needs PHP 8.1 or
-later and Mago 1.62.0 or a later 1.x release. The PHPUnit version is detected from the PHPUnit
+later and Mago 1.63.0 or a later 1.x release. The PHPUnit version is detected from the PHPUnit
 classes in `vendor`. Checks that only apply to some versions, such as the annotation checks, are
 turned on or off to match.
 
@@ -474,6 +474,17 @@ PHPUnit only warns about two cases, so they're `invalid-data-provider` warnings:
 - a data provider that is also a test method;
 - a `#[TestWith*]` attribute next to a `#[DataProvider*]` attribute, on PHPUnit 12.5 and later.
   PHPUnit ignores the `#[TestWith*]` data sets then.
+
+PHPUnit 13.5 documents the closure of `DataProviderClosure` as
+`Closure(): iterable<array-key, array<mixed>>`, and Mago checks the closure against that type. On
+PHPUnit 13.5 and later, a closure with a required parameter or a result that isn't iterable is
+reported by Mago, as `invalid-argument` or `possibly-invalid-argument`, and not as
+`invalid-data-provider`. So are data sets returned by a call, which aren't read by the extension.
+A data set that isn't an array, written in the closure, can get two reports: one by Mago on the
+closure, and one by the extension on the data set. Mago also reports a generator declared
+`: iterable`, and a first-class callable of a method declared `: array`, as less specific than that
+type, though their data sets may be arrays. The extension removes those "less specific" reports and
+checks the data sets as described here.
 
 The data sets of a provider are also matched against the test's parameters, following PHPUnit's
 rules for passing them. The provider can be a closure, or a method of the test class, a parent
