@@ -45,3 +45,22 @@ A linter case can also pin the number of edits of the fix, with one of these lin
 ```
 
 A marker that's spelled another way or isn't right above a `@mago-expect` comment stops the run.
+
+## Benchmarks
+
+The benchmarks in `codspeed.yml` run Mago with the extension on the corpus:
+
+- `mago analyze` on the whole corpus, and on one file;
+- `mago lint` on `src` and `lint`, with every rule of the extension.
+
+They measure the time of the whole command: Composer's wrapper for Mago, Mago's own start and the
+PHP worker. The corpus grows with most pull requests, so the numbers of a pull request that adds
+cases go up a little.
+
+The CodSpeed workflow runs them on every pull request and on every push to `main`. The changes
+against `main` are posted on the pull request by CodSpeed.
+
+`just bench` runs them with the [CodSpeed CLI](https://codspeed.io/docs/cli), which needs
+`codspeed auth login` and runs on Ubuntu or Debian. Without an account, time one of the commands
+with [hyperfine](https://github.com/sharkdp/hyperfine), such as
+`hyperfine -N 'benchmarks/mago.sh analyze --reporting-format count'`.

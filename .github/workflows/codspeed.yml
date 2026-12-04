@@ -1,0 +1,39 @@
+name: CodSpeed
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  # Lets CodSpeed run the benchmarks on past commits to build the history.
+  workflow_dispatch:
+
+# A new push to a pull request cancels its run in progress. Runs on main all
+# finish, since CodSpeed compares each pull request with a main commit.
+concurrency:
+  group: codspeed-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Runs the benchmarks in codspeed.yml and reports the results to CodSpeed.
+  # The walltime mode measures real time, so the job runs on a CodSpeed macro
+  # runner, a dedicated machine with stable timings.
+  benchmarks:
+    name: Run benchmarks
+    runs-on: codspeed-macro-x64-ryzen-9950x-ubuntu-24-04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # OIDC authentication with CodSpeed
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          coverage: none
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      # Downloads the Mago binary, so the first benchmark doesn't.
+      - run: vendor/bin/mago --version
+      - uses: CodSpeedHQ/action@v5
+        with:
+          mode: walltime
