@@ -157,7 +157,7 @@ final class ArgumentPassing
 
         $identifiers = [];
         foreach ($classes as $class) {
-            $identifiers[] = new MemberIdentifier((string) $class, $method);
+            $identifiers[] = new MemberIdentifier($class, $method);
         }
 
         $methods = $codebase->getMultipleDeclaringMethods($identifiers);

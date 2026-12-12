@@ -22,7 +22,7 @@ $mailer->method('sendLater');
 ```
 
 PHPUnit 10.5, 11.5, 12 and 13 are supported, and so is Prophecy. The extension needs PHP 8.1 or
-later and Mago 1.63.0 or a later 1.x release. The PHPUnit version is detected from the PHPUnit
+later and Mago 1.66.1 or a later 1.x release. The PHPUnit version is detected from the PHPUnit
 classes in `vendor`. Checks that only apply to some versions, such as the annotation checks, are
 turned on or off to match.
 
