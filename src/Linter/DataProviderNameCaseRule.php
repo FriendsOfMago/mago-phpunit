@@ -11,6 +11,7 @@ use Mago\Sdk\Reporting\Issue;
 use Mago\Sdk\Reporting\Level;
 use Mago\Sdk\Reporting\TextEdit;
 use Mago\Sdk\Span;
+use Mago\Sdk\Syntax\AttributeExpression;
 use Mago\Sdk\Syntax\Node;
 use Mago\Sdk\Syntax\NodeKind;
 use Mago\Sdk\Syntax\SourceFile;
@@ -129,30 +130,17 @@ final class DataProviderNameCaseRule implements Rule
     private static function methodName(SourceFile $file, Node $attribute): ?Node
     {
         // The method name is the first positional argument or the `methodName` named argument.
-        $arguments = $file->getFirstDescendant($attribute, NodeKind::PartialArgumentList);
-        foreach ($arguments === null ? [] : $file->getChildren($arguments) as $position => $argument) {
-            $inner = $file->getChildren($argument)[0] ?? null;
-            $parts = $inner === null ? [] : $file->getChildren($inner);
-            $named = $inner?->kind === NodeKind::NamedArgument;
-            $label = $named && $parts !== [] ? $file->getText($parts[0]) : null;
-            if ($named && $label !== 'methodName') {
-                continue;
-            }
-
-            if (!$named && ($position !== 0 || $inner?->kind !== NodeKind::PositionalArgument)) {
-                return null;
-            }
-
-            // A concatenation such as 'Rows' . 'Cases' spans more than its first literal.
-            // Null is returned unless the whole value is a string literal.
-            $value = $parts[$named ? 1 : 0] ?? null;
-            $literal = $value === null ? null : $file->getFirstDescendant($value, NodeKind::LiteralString);
-            $whole = $literal?->span->start === $value?->span->start && $literal?->span->end === $value?->span->end;
-
-            return $whole ? $literal : null;
+        $value = AttributeExpression::fromNode($file, $attribute)->getArgument(0, 'methodName')?->value;
+        if ($value === null) {
+            return null;
         }
 
-        return null;
+        // A concatenation such as 'Rows' . 'Cases' spans more than its first literal.
+        // Null is returned unless the whole value is a string literal.
+        $literal = $file->getFirstDescendant($value, NodeKind::LiteralString);
+        $whole = $literal?->span->start === $value->span->start && $literal?->span->end === $value->span->end;
+
+        return $whole ? $literal : null;
     }
 
     /**

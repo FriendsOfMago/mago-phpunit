@@ -88,12 +88,11 @@ final class StrictAssertionsRule implements Rule
      */
     private static function isScalarLiteral(SourceFile $file, ?Node $expression): bool
     {
-        $inner = $expression === null ? null : $file->getChildren($expression)[0] ?? null;
-        if ($inner?->kind === NodeKind::CompositeString) {
+        if ($expression?->kind === NodeKind::CompositeString) {
             return true;
         }
 
-        $literal = $inner?->kind === NodeKind::Literal ? $file->getChildren($inner)[0] ?? null : null;
+        $literal = $expression?->kind === NodeKind::Literal ? $file->getChildren($expression)[0] ?? null : null;
 
         return in_array(
             $literal?->kind,
