@@ -129,8 +129,8 @@ final class AssertionProvider implements MethodAssertionProvider
      * one of them keeps its type, and every later use of it is reported.
      * phpstan-phpunit narrows all of them.
      *
-     * A class constant isn't narrowed. Mago turns a class constant narrowed
-     * by a provider into `mixed`.
+     * A class constant narrowed wrongly by Mago, such as `$this::LIST` or
+     * `static::LIST`, isn't narrowed (see `ClassConstants`).
      */
     public function getAssertions(AssertionProviderContext $context): ?InvocationAssertions
     {
@@ -148,7 +148,7 @@ final class AssertionProvider implements MethodAssertionProvider
 
         [$parameter, $position] = self::METHODS[$name];
         $expression = $invocation->getArgument($position, $parameter)?->expression;
-        if ($expression !== null && ClassConstants::endsWithOne($expression)) {
+        if ($expression !== null && ClassConstants::isNarrowedWrongly($expression)) {
             return null;
         }
 
