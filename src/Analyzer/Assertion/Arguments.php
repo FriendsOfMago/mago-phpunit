@@ -11,8 +11,6 @@ use Mago\Sdk\Syntax\NodeKind;
 use Throwable;
 
 use function in_array;
-use function rtrim;
-use function trim;
 
 /**
  * Parses a call and finds the argument that fills a parameter.
@@ -54,40 +52,18 @@ final class Arguments
      * The argument filling a parameter, with its node, or null when the call
      * doesn't pass it.
      *
-     * The arguments are in source order. That's the parameter order only
-     * while every argument is positional. For example,
-     * `getHandler(handler_type: 'storage', entity_type_id: 'node')` puts the
-     * handler type first, so reading position 0 would check the wrong string.
-     *
-     * Returns null after an argument unpacked from an array, since every
-     * later position is unknown.
+     * Returns null when the argument at `$position` is unpacked from an
+     * array, since the positions it fills are unknown. When the unpacked
+     * argument is at another position, a named argument is still found by
+     * its name.
      *
      * @param int $position The parameter's position, counting from zero.
      * @param string $name The parameter's name, without the dollar sign.
      */
     public static function argument(CallExpression $call, int $position, string $name): ?CallArgument
     {
-        $positional = 0;
-        foreach ($call->arguments as $argument) {
-            if ($argument->name !== null) {
-                if (rtrim(trim($argument->name), characters: ' :') === $name) {
-                    return $argument;
-                }
+        $argument = $call->getArgument($position, $name);
 
-                continue;
-            }
-
-            if ($argument->unpacked) {
-                return null;
-            }
-
-            if ($positional === $position) {
-                return $argument;
-            }
-
-            ++$positional;
-        }
-
-        return null;
+        return $argument?->unpacked === true ? null : $argument;
     }
 }

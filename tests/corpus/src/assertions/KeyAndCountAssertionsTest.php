@@ -20,6 +20,13 @@ final class KeyAndCountAssertionsTest extends TestCase
     private const LIST = ['a', 'b'];
 
     /**
+     * @var list<string>
+     */
+    private const NAMES = ['a'];
+
+    private const GROUPS = ['x' => ['a']];
+
+    /**
      * @return array{primary?: array{canUpload?: bool}, 3?: string}
      */
     private function build(): array
@@ -272,20 +279,48 @@ final class KeyAndCountAssertionsTest extends TestCase
     }
 
     /**
-     * A class constant keeps its type. Mago turns a class constant narrowed by
-     * a provider into `mixed`.
+     * A class constant read by its class name keeps its type after it's narrowed.
      */
     public function testClassConstant(): void
     {
         $this->assertCount(2, self::LIST);
-        $this->assertNotCount(3, static::LIST);
         $this->assertArrayHasKey(1, KeyAndCountAssertionsTest::LIST);
-        $this->assertArrayNotHasKey(2, $this::LIST);
+        $this->assertArrayNotHasKey(2, \Corpus\KeyAndCountAssertionsTest::LIST);
         $this->assertNotCount(4, self::LIST);
         $this->takesNonEmpty(self::LIST);
-        $this->takesNonEmpty(static::LIST);
         $this->takesNonEmpty(KeyAndCountAssertionsTest::LIST);
+        $this->takesNonEmpty(\Corpus\KeyAndCountAssertionsTest::LIST);
+        $this->assertCount(1, self::NAMES);
+        $this->takesNonEmpty(self::NAMES);
+    }
+
+    /**
+     * A class constant with its class read from a value isn't narrowed, so it
+     * keeps its type. Mago turns such a constant into `mixed` after it's
+     * narrowed by a provider, and an element of it too.
+     */
+    public function testClassConstantThroughObject(): void
+    {
+        $that = $this;
+        $this->assertArrayNotHasKey(2, $this::LIST);
+        $this->assertNotCount(3, $that::LIST);
+        $this->assertNotCount(4, $this::LIST);
         $this->takesNonEmpty($this::LIST);
+        $this->takesNonEmpty($that::LIST);
+        $this->assertNotCount(0, $this::GROUPS['x']);
+        $this->takesNonEmpty($this::GROUPS['x']);
+    }
+
+    /**
+     * A dynamic class constant isn't narrowed, so it keeps its type. Mago
+     * turns it into `mixed` after it's narrowed by a provider.
+     */
+    public function testDynamicClassConstant(): void
+    {
+        $name = 'NAMES';
+        $this->assertNotCount(0, self::{$name});
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesNonEmpty(self::{$name});
     }
 
     /**
@@ -377,4 +412,31 @@ final class KeyAndCountAssertionsTest extends TestCase
         assertNotEmpty($thing);
         $thing->onlyOnThing();
     }
+}
+
+/**
+ * A `static::` constant isn't narrowed. In a class that isn't final, Mago
+ * narrows it from the value in the class that holds the code, and the
+ * values of subclasses are lost.
+ */
+abstract class StaticConstantTestCase extends TestCase
+{
+    protected const NAMES = [];
+
+    public function testStaticConstant(): void
+    {
+        $this->assertNotCount(0, static::NAMES);
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesNonEmpty(static::NAMES);
+    }
+
+    /**
+     * @param non-empty-list<string> $items
+     */
+    private function takesNonEmpty(array $items): void {}
+}
+
+final class StaticConstantOverrideTest extends StaticConstantTestCase
+{
+    protected const NAMES = ['a'];
 }

@@ -95,4 +95,18 @@ final class DataProviderOwnMethodsTest extends TestCase
     {
         $this->assertGreaterThan(0, $number);
     }
+
+    // @mago-expect lint:phpunit/data-provider-name-case
+    #[DataProvider(validateArgumentCount: false, methodName: 'ROWS')]
+    public function testMethodNameAfterNamedArgument(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
+
+    // @mago-expect lint:phpunit/data-provider-name-case
+    #[DataProvider('ROWS', validateArgumentCount: false)]
+    public function testNamedArgumentAfterMethodName(int $number): void
+    {
+        $this->assertGreaterThan(0, $number);
+    }
 }

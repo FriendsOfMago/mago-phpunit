@@ -4,7 +4,7 @@ description: Install the PHPUnit extension for Mago and add its worker to mago.t
 
 # Setup
 
-The extension needs PHP 8.1 or later, Mago 1.63.0 or a later 1.x release, and PHPUnit 10.5, 11.5,
+The extension needs PHP 8.1 or later, Mago 1.66.1 or a later 1.x release, and PHPUnit 10.5, 11.5,
 12 or 13. Prophecy is supported through `phpspec/prophecy-phpunit` 2.
 
 ```sh

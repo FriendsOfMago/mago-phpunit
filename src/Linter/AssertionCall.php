@@ -20,7 +20,7 @@ final class AssertionCall
      * @param string $name The method name as written.
      * @param 'this'|'static'|'self'|'parent' $receiver
      * @param Span $receiverSpan The receiver and the `->` or `::` after it.
-     * @param list<Node> $arguments The value expression of each argument, or none for `(...)`.
+     * @param list<Node> $arguments The value of each argument without its `Expression` wrapper, or none for `(...)`.
      * @param bool $plain Whether every argument is positional and not unpacked.
      */
     public function __construct(

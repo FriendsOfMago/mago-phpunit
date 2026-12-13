@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MagoPHPUnit\Linter;
 
 use Mago\Sdk\Span;
+use Mago\Sdk\Syntax\CallExpression;
 use Mago\Sdk\Syntax\Node;
 use Mago\Sdk\Syntax\NodeKind;
 use Mago\Sdk\Syntax\SourceFile;
@@ -12,7 +13,6 @@ use MagoPHPUnit\Internal\Text\CodeMask;
 use MagoPHPUnit\Internal\Text\Docblocks;
 
 use function array_key_exists;
-use function count;
 use function ctype_upper;
 use function str_starts_with;
 use function strcasecmp;
@@ -168,6 +168,13 @@ final class TestMethods
 
         $at += $gap;
         $list = $argumentList?->kind === NodeKind::ArgumentList ? $argumentList : null;
+        $arguments = $list === null ? [] : CallExpression::fromNode($file, $node)->arguments;
+        $plain = $list !== null;
+        $values = [];
+        foreach ($arguments as $argument) {
+            $plain = $plain && $argument->name === null && !$argument->unpacked;
+            $values[] = $argument->value;
+        }
 
         return new AssertionCall(
             $node,
@@ -176,8 +183,8 @@ final class TestMethods
             $receiver,
             new Span($receiverNode->span->start, $at + strlen($operator)),
             $list,
-            $list === null ? [] : self::arguments($file, $list),
-            $list !== null && self::plain($file, $list),
+            $values,
+            $plain,
         );
     }
 
@@ -205,55 +212,5 @@ final class TestMethods
         $variable = $file->getChildren($inner)[0] ?? null;
 
         return $variable?->kind === NodeKind::DirectVariable && $file->getText($variable) === '$this' ? 'this' : null;
-    }
-
-    /**
-     * Whether every argument in the list is positional and not unpacked.
-     *
-     * An unpacked argument has `...` before its value, so the argument
-     * starts before the value.
-     */
-    private static function plain(SourceFile $file, Node $argumentList): bool
-    {
-        foreach ($file->getChildren($argumentList) as $argument) {
-            $inner = $file->getChildren($argument)[0] ?? null;
-            $value = $inner === null ? null : $file->getFirstDescendant($inner, NodeKind::Expression);
-            if ($inner?->kind !== NodeKind::PositionalArgument || $value?->span->start !== $inner->span->start) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /**
-     * Returns the value expression of each argument, in order.
-     *
-     * @return list<Node>
-     */
-    private static function arguments(SourceFile $file, Node $argumentList): array
-    {
-        $values = [];
-        foreach ($file->getChildren($argumentList) as $argument) {
-            $inner = $file->getChildren($argument)[0] ?? null;
-            if ($inner === null) {
-                continue;
-            }
-
-            $value = null;
-            foreach ($file->getChildren($inner) as $part) {
-                if ($part->kind !== NodeKind::Expression) {
-                    continue;
-                }
-
-                $value = $part;
-            }
-
-            if ($value !== null) {
-                $values[] = $value;
-            }
-        }
-
-        return $values;
     }
 }

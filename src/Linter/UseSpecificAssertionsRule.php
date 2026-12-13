@@ -159,12 +159,11 @@ final class UseSpecificAssertionsRule implements Rule
      */
     private static function literal(SourceFile $file, Node $expression): ?string
     {
-        $inner = $file->getChildren($expression)[0] ?? null;
-        if ($inner?->kind !== NodeKind::Literal) {
+        if ($expression->kind !== NodeKind::Literal) {
             return null;
         }
 
-        $value = $file->getChildren($inner)[0] ?? null;
+        $value = $file->getChildren($expression)[0] ?? null;
         if ($value?->kind !== NodeKind::Keyword) {
             return 'other';
         }

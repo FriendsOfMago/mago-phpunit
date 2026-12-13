@@ -21,6 +21,7 @@ final class AssertCountImportedTest extends TestCase
      */
     public function testImportedFunction(array $items): void
     {
+        // @mago-expect analysis:non-existent-function
         self::assertSame(2, count($items));
     }
 }
