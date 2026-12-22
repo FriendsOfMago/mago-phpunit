@@ -2,8 +2,8 @@
 
 /**
  * @file
- * The emptiness assertions, which aren't annotated by PHPUnit. One case has `assertEmpty()` on a
- * value that may be counted by PHPUnit, and on `'0'`.
+ * The emptiness assertions. PHPUnit 12.5.49, 13.5.3 and later tag both with `@phpstan-assert`. One
+ * case has `assertEmpty()` on a value that may be counted by PHPUnit, and on `'0'`.
  */
 
 declare(strict_types=1);
@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 final class EmptinessTest extends TestCase
 {
     /**
-     * PHPUnit annotates `assertNotNull()` but not the emptiness assertions.
+     * A value that isn't empty isn't null, and an empty value of a final class without Countable is null.
      */
     public function testEmptiness(?Thing $present, ?Sealed $absent): void
     {
@@ -88,6 +88,20 @@ final class EmptyCountableTest extends TestCase
     }
 
     /**
+     * PHPUnit counts any `EmptyIterator` as empty.
+     */
+    public function testEmptyIterator(NoItems $items): NoItems
+    {
+        $this->assertEmpty($items);
+
+        return $items;
+    }
+}
+
+// Corpus: PHPUnit 11 only.
+final class EmptyNumbersTest extends TestCase
+{
+    /**
      * `empty()` is true for a `GMP` or `BcMath\Number` of zero.
      */
     public function testEmptyNumbers(): string
@@ -99,14 +113,37 @@ final class EmptyCountableTest extends TestCase
 
         return gmp_strval($zero) . $decimal->value;
     }
+}
+
+// Corpus: PHPUnit 12 and later.
+// `GMP` and `BcMath\Number` aren't in the `@phpstan-assert` tag of `assertEmpty()`. The values are
+// narrowed to never.
+final class EmptyTaggedNumbersTest extends TestCase
+{
+    /**
+     * `empty()` is true for a `GMP` of zero, so the assertion passes.
+     */
+    public function testEmptyGmp(): string
+    {
+        $zero = gmp_init(0);
+        // @mago-expect analysis:impossible-type-comparison
+        $this->assertEmpty($zero);
+
+        // @mago-expect analysis:no-value
+        return gmp_strval($zero);
+    }
 
     /**
-     * PHPUnit counts any `EmptyIterator` as empty.
+     * `empty()` is true for a `BcMath\Number` of zero, so the assertion passes.
      */
-    public function testEmptyIterator(NoItems $items): NoItems
+    public function testEmptyDecimal(): string
     {
-        $this->assertEmpty($items);
+        $decimal = new \BcMath\Number('0');
+        // @mago-expect analysis:impossible-type-comparison
+        $this->assertEmpty($decimal);
 
-        return $items;
+        // @mago-expect analysis:invalid-property-access
+        // @mago-expect analysis:never-return
+        return $decimal->value;
     }
 }

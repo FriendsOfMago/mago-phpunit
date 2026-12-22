@@ -6,6 +6,7 @@ namespace MagoPHPUnit\Analyzer\TestClass\DataSets;
 
 use Mago\Sdk\Analyzer\AfterAnalysisContext;
 use Mago\Sdk\Analyzer\AfterAnalysisHook;
+use Mago\Sdk\Analyzer\Codebase;
 use Mago\Sdk\Analyzer\Metadata\ClassLikeMetadata;
 use Mago\Sdk\Analyzer\Metadata\MemberIdentifier;
 use Mago\Sdk\Analyzer\Metadata\MethodFields;
@@ -172,25 +173,7 @@ final class OtherFileProviderCheck implements AfterAnalysisHook
             withAnyAttribute: $attributes,
             fields: self::SEARCH_FIELDS,
         );
-        // A method found on another class than its own comes from a parent class or a trait.
-        $owners = [];
-        foreach ($rows as $row) {
-            $owner = $row->identifier->class ?? '';
-            if (strtolower($owner) !== strtolower($row->method->class)) {
-                $owners[strtolower($owner)] = $owner;
-            }
-        }
-
-        $traits = [];
-        $names = array_values($owners);
-        foreach ($names === [] ? [] : $codebase->checkMultipleTraitsExist($names) as $index => $exists) {
-            if (!$exists) {
-                continue;
-            }
-
-            $traits[strtolower($names[$index])] = true;
-        }
-
+        $traits = self::traits($codebase, $rows);
         $taken = [];
         $wanted = [];
         foreach ($rows as $row) {
@@ -259,6 +242,36 @@ final class OtherFileProviderCheck implements AfterAnalysisHook
         }
 
         return $classes;
+    }
+
+    /**
+     * The traits with a method of the rows, as keys in lowercase.
+     *
+     * @param list<MethodMetadataProjection> $rows
+     * @return array<string, true>
+     */
+    private static function traits(Codebase $codebase, array $rows): array
+    {
+        // A method found on another class than its own comes from a parent class or a trait.
+        $owners = [];
+        foreach ($rows as $row) {
+            $owner = $row->identifier->class ?? '';
+            if (strtolower($owner) !== strtolower($row->method->class)) {
+                $owners[strtolower($owner)] = $owner;
+            }
+        }
+
+        $traits = [];
+        $names = array_values($owners);
+        foreach ($names === [] ? [] : $codebase->checkMultipleTraitsExist($names) as $index => $exists) {
+            if (!$exists) {
+                continue;
+            }
+
+            $traits[strtolower($names[$index])] = true;
+        }
+
+        return $traits;
     }
 
     /**
