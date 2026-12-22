@@ -31,6 +31,10 @@ use Mago\Sdk\Analyzer\Type\StringType;
  * provider doesn't know whether the calling file has strict types, so in a
  * file without them, a `mixed` value that holds an int is narrowed anyway.
  *
+ * PHPUnit 12.5.49, 13.5.3 and later tag these assertions with
+ * `@phpstan-assert`. Mago applies such a tag to a value of any type, even
+ * when this class doesn't return an assertion.
+ *
  * @internal
  *
  * @mago-expect lint:cyclomatic-complexity

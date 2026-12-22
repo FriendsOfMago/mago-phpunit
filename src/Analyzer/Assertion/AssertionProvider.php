@@ -47,7 +47,7 @@ use function strtolower;
 use function substr;
 
 /**
- * Narrows the values passed to the PHPUnit assertions without a `@phpstan-assert` tag.
+ * Narrows the values passed to the PHPUnit assertions that don't have a `@phpstan-assert` tag in every version.
  *
  * @internal
  * @mago-expect lint:cyclomatic-complexity
@@ -124,10 +124,14 @@ final class AssertionProvider implements MethodAssertionProvider
      *
      * PHPUnit tags `assertNotNull()`, `assertInstanceOf()` and the
      * `assertIs*()` family with `@phpstan-assert`, and Mago uses those tags.
-     * The assertions handled here aren't tagged, because their effect depends
-     * on the value of an argument. Without this provider, a value checked by
-     * one of them keeps its type, and every later use of it is reported.
-     * phpstan-phpunit narrows all of them.
+     * Most assertions handled here aren't tagged, because their effect
+     * depends on the value of an argument. Without this provider, a value
+     * checked by one of them keeps its type, and every later use of it is
+     * reported. phpstan-phpunit narrows all of them.
+     *
+     * PHPUnit 12.5.49, 13.5.3 and later tag the emptiness assertions,
+     * `assertJson()` and the string assertions. Mago applies such a tag even
+     * when this provider doesn't return an assertion.
      *
      * A class constant narrowed wrongly by Mago, such as `$this::LIST` or
      * `static::LIST`, isn't narrowed (see `ClassConstants`).

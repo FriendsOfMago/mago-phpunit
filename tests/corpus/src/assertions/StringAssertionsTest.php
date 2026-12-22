@@ -2,9 +2,9 @@
 
 /**
  * @file
- * The string assertions, which aren't annotated by PHPUnit. A string that
- * contains, starts with or ends with a non-empty string isn't empty, and
- * neither is valid JSON.
+ * The string assertions. A string that contains, starts with or ends with a
+ * non-empty string isn't empty, and neither is valid JSON. PHPUnit 12.5.49,
+ * 13.5.3 and later tag these assertions with `@phpstan-assert`.
  */
 
 declare(strict_types=1);
@@ -67,6 +67,20 @@ final class StringAssertionsTest extends TestCase
     }
 
     /**
+     * Takes a non-empty string.
+     *
+     * @param non-empty-string $value
+     */
+    private static function takesNonEmpty(string $value): void
+    {
+        unset($value);
+    }
+}
+
+// Corpus: PHPUnit 11 and earlier.
+final class UntaggedStringAssertionsTest extends TestCase
+{
+    /**
      * Without strict types, PHP converts an int to a string for the
      * assertion, so a value that may be an int isn't narrowed.
      */
@@ -97,6 +111,69 @@ final class StringAssertionsTest extends TestCase
     {
         $value = null;
         // @mago-expect analysis:null-argument
+        $this->assertStringContainsString('needle', $value);
+    }
+
+    /**
+     * Takes a non-empty string.
+     *
+     * @param non-empty-string $value
+     */
+    private static function takesNonEmpty(string $value): void
+    {
+        unset($value);
+    }
+}
+
+// Corpus: PHPUnit 12 and later.
+// Mago applies the `@phpstan-assert` tags to these values too.
+final class TaggedStringAssertionsTest extends TestCase
+{
+    /**
+     * A value that may be an int is narrowed to a non-empty string.
+     */
+    public function testOtherScalars(int|string $id): void
+    {
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->assertStringContainsString('2', $id);
+        self::takesNonEmpty($id);
+    }
+
+    /**
+     * The unpacked variable itself is narrowed to a non-empty string.
+     */
+    public function testUnpacked(mixed $parts): void
+    {
+        // @mago-expect analysis:mixed-argument
+        $this->assertStringContainsString('needle', ...$parts);
+        self::takesNonEmpty($parts);
+    }
+
+    /**
+     * Without strict types, PHP converts these values to a string, so the
+     * assertions can pass there.
+     */
+    public function testConverted(int $number, \Stringable $text, float $json): void
+    {
+        // @mago-expect analysis:invalid-argument
+        // @mago-expect analysis:impossible-type-comparison
+        $this->assertStringStartsWith('1', $number);
+        // @mago-expect analysis:invalid-argument
+        // @mago-expect analysis:impossible-type-comparison
+        $this->assertStringContainsString('a', $text);
+        // @mago-expect analysis:invalid-argument
+        // @mago-expect analysis:impossible-type-comparison
+        $this->assertJson($json);
+    }
+
+    /**
+     * A value that can't be a string never passes.
+     */
+    public function testNotAString(): void
+    {
+        $value = null;
+        // @mago-expect analysis:null-argument
+        // @mago-expect analysis:impossible-type-comparison
         $this->assertStringContainsString('needle', $value);
     }
 

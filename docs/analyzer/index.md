@@ -36,6 +36,11 @@ A value of another type, such as `int|string`, isn't narrowed, since PHP convert
 a file without strict types. A `mixed` value is narrowed as if the file had strict types. The
 `strict_types` setting of the file isn't available to the extension.
 
+PHPUnit 12.5.49, 13.5.3 and later have their own `@phpstan-assert` tags for `assertEmpty()`,
+`assertNotEmpty()`, `assertJson()` and the string assertions. Mago applies those tags too, so an
+`int|string` value is narrowed to a non-empty string there. A `GMP` or `BcMath\Number` value is
+narrowed by `assertEmpty()` there too. See also the [known limitations](../limitations.md#phpunit).
+
 On PHPUnit 10, `assertContainsOnlyInstancesOf(Foo::class, $values)` and `assertIsList($value)`
 narrow too. Later versions have their own `@phpstan-assert` tags for them, and Mago reads those.
 

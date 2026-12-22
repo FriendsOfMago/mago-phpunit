@@ -12,6 +12,13 @@ See [Types and narrowing](analyzer/index.md#assertions).
 
 - On PHPUnit 10, an object checked by `assertEmpty()` is narrowed to `never`. Mago applies the
   `@psalm-assert empty` tag of PHPUnit 10, and an extension can't replace it.
+- On PHPUnit 12.5.49, 13.5.3 and later, `assertEmpty()` on a `GMP` or `BcMath\Number` object is
+  reported as `impossible-type-comparison`, though it passes for zero. The object is narrowed to
+  `never`. In a union such as `GMP|int`, the object is dropped without a report. These two classes
+  aren't in PHPUnit's `@phpstan-assert` tag.
+- On PHPUnit 12.5.49, 13.5.3 and later, an int, a float or a `Stringable` object checked by a string
+  assertion or `assertJson()` is reported as `impossible-type-comparison` and narrowed to `never`.
+  The assertion can pass in a file without strict types, since PHP converts the value to a string.
 
 ## Mocks
 
