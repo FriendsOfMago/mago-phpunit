@@ -174,7 +174,7 @@ final class MissingDependenciesTest extends MissingDependenciesBase
     }
 
     // @mago-expect analysis:phpunit/invalid-dependency
-    // @mago-expect analysis:possibly-invalid-argument
+    // @mago-expect analysis:invalid-argument
     #[DependsExternal('\\', 'testThere')]
     public function testOnlyBackslash(): void
     {
