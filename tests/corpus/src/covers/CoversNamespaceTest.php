@@ -76,7 +76,7 @@ enum CoveredSquare implements CoveredShape
 // @mago-expect analysis:phpunit/invalid-covers
 #[CoversClassesThatExtendClass(CoveredAnonymousBase::class)]
 // @mago-expect analysis:phpunit/invalid-covers
-// @mago-expect analysis:possibly-invalid-argument
+// @mago-expect analysis:invalid-argument
 #[CoversClassesThatExtendClass('\\')]
 // @mago-expect analysis:phpunit/invalid-covers
 #[CoversClassesThatExtendClass(Clock::class)]

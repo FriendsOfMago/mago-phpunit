@@ -240,6 +240,8 @@ final class ClosureProviderTest extends TestCase
     }
 
     // @mago-expect analysis:phpunit/invalid-data-provider
+    // @mago-expect analysis:invalid-static-method-access
+    // @mago-expect analysis:no-value
     #[DataProviderClosure(self::instanceRows(...))]
     public function testInstanceMethod(int $number): void
     {
@@ -531,12 +533,14 @@ abstract class ClosureProviderTraitBase extends TestCase
 final class ClosureProviderTraitChildTest extends ClosureProviderTraitBase
 {
     // @mago-expect analysis:invalid-argument
+    // @mago-expect analysis:invalid-method-access
     #[DataProviderClosure(parent::traitPrivateRows(...))]
     public function testParentTraitPrivate(int $number): void
     {
         $this->assertGreaterThan(0, $number);
     }
 
+    // @mago-expect analysis:invalid-method-access
     #[DataProviderClosure(ClosureProviderTraitUser::traitProtectedRows(...))]
     public function testUnrelatedProtected(int $number): void
     {
