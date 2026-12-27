@@ -610,9 +610,9 @@ final class CorpusPins
         $current = str_contains($version, '.') ? $installed : explode('.', $installed)[0];
 
         return match ($form) {
-            'and later' => version_compare($current, $version, '<'),
-            'and earlier' => version_compare($current, $version, '>'),
-            default => version_compare($current, $version, '!='),
+            'and later' => version_compare($current, $version, operator: '<'),
+            'and earlier' => version_compare($current, $version, operator: '>'),
+            default => version_compare($current, $version, operator: '!='),
         };
     }
 
