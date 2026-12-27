@@ -231,6 +231,7 @@ final class MockUnionsTest extends TestCase
     {
         $mock = $this->createMock(Thing::class);
         $mock->expects($this->once())->method('onlyOnThing');
+        $this->takesThing($mock);
     }
 
     /**
@@ -242,22 +243,33 @@ final class MockUnionsTest extends TestCase
     }
 
     /**
-     * A union mock is accepted where the mocked type is expected.
-     *
-     * So is the union mock of a subclass.
+     * A mock of an unrelated class also satisfies this native union.
+     */
+    public function testNativeUnionPassedAsArgument(Thing|MockObject $value): void
+    {
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($value);
+    }
+
+    /**
+     * A union in a docblock also allows a mock of an unrelated class, even
+     * when the other member is a subclass of the expected type.
      */
     public function testPassedAsArgument(): void
     {
+        // @mago-expect analysis:possibly-invalid-argument
         $this->takesThing($this->thing);
+        // @mago-expect analysis:possibly-invalid-argument
         $this->takesThing($this->special);
     }
 
     /**
-     * A union that may hold null is still reported for the null.
+     * A nullable union can hold either null or an unrelated mock.
      */
     public function testNullablePassedAsArgument(): void
     {
         // @mago-expect analysis:possibly-null-argument
+        // @mago-expect analysis:possibly-invalid-argument
         $this->takesThing($this->maybe);
     }
 
