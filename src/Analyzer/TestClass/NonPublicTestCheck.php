@@ -39,6 +39,25 @@ final class NonPublicTestCheck
      */
     private const TEST_TAGS = ['dataProvider', 'depends', 'testWith'];
 
+    /**
+     * A space or a comment in a method's header.
+     */
+    private const GAP = '\s|\/\*(?:[^*]|\*(?!\/))*+\*\/|(?:\/\/|#)[^\r\n]*+';
+
+    /**
+     * The `Test` attribute, a `@test` tag, or a private or protected method named `test*`.
+     *
+     * The class text ends with the short names of its PHPUnit attributes, one
+     * per line. A method with another name is only reported for `#[Test]` or
+     * `@test`.
+     */
+    private const MAY_REPORT =
+        '/^Test$|@test\b|\b(?:private|protected)(?:'
+            . self::GAP
+            . '|static|final|abstract)*+function(?:'
+            . self::GAP
+            . '|&)*+test/im';
+
     private function __construct() {}
 
     /**
@@ -46,14 +65,7 @@ final class NonPublicTestCheck
      */
     public static function check(TestClass $test): void
     {
-        // The class text ends with the short names of its PHPUnit attributes, one per line. A hook
-        // attribute alone doesn't mark a test.
-        if (
-            preg_match(
-                '/^(?!(?:Before|After)(?:Class)?$|(?:Pre|Post)Condition$)[A-Za-z]\w*$|@(?:test|dataProvider|depends|testWith)\b/m',
-                $test->text,
-            ) !== 1
-        ) {
+        if (preg_match(self::MAY_REPORT, $test->text) !== 1) {
             return;
         }
 

@@ -21,6 +21,7 @@ use WeakMap;
 
 use function array_key_exists;
 use function count;
+use function stripos;
 use function strtolower;
 
 /**
@@ -66,6 +67,11 @@ final class DependencyCheck
      */
     public static function check(TestClass $test): void
     {
+        // The text has the `@depends` tags and the names of the `Depends*` attributes.
+        if (stripos($test->text, needle: 'depends') === false) {
+            return;
+        }
+
         foreach ($test->methods() as $method) {
             if (!$test->isTest($method)) {
                 continue;
