@@ -70,6 +70,9 @@ for it.
 The items given to `willYield()` are checked against the type yielded by the method, as a warning.
 Prophecy doesn't reveal the prophecies in them.
 
+A class that isn't installed, or that has a parent that isn't installed, may still be of the expected
+type, so a returned or yielded object of such a class isn't reported.
+
 ## Setups that always fail
 
 These setups are errors, since Prophecy throws for them or the double fails:

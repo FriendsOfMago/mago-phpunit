@@ -9,6 +9,7 @@ use Mago\Sdk\Analyzer\NodeAnalysisContext;
 use Mago\Sdk\Analyzer\Type;
 use Mago\Sdk\Analyzer\Type\AtomicType;
 use Mago\Sdk\Analyzer\Type\NamedObjectType;
+use Mago\Sdk\Analyzer\Type\ScalarType;
 use Mago\Sdk\Analyzer\TypeComparison;
 use Mago\Sdk\Reporting\Level;
 use MagoPHPUnit\Internal\Type\Comparisons;
@@ -24,6 +25,8 @@ use function in_array;
  * return type.
  *
  * @internal
+ *
+ * @mago-expect lint:cyclomatic-complexity
  */
 final class ReturnCheck
 {
@@ -59,7 +62,8 @@ final class ReturnCheck
      * The issue is an error when the value fails with a `TypeError`. It's a
      * warning when the value only breaks the docblock type, when PHP converts
      * it to the native type, when some part of it fits, or when it's wider
-     * than the return type, such as `object` for a `Foo`.
+     * than the return type, such as `object` for a `Foo`. A class that isn't
+     * known, or whose parents aren't all known, may fit the return type.
      *
      * @param array{Type, Type, ?Type} $types The return type widened with
      *   prophecies, the return type, and the native return type widened with
@@ -75,7 +79,8 @@ final class ReturnCheck
         }
 
         [$accepted, $returned, $converted] = $types;
-        $fits = (new Comparisons($context->types, $context->codebase))->multiple([
+        $comparisons = new Comparisons($context->types, $context->codebase);
+        $fits = $comparisons->multiple([
             TypeComparison::containedBy($value, $accepted),
             TypeComparison::containedBy($returned, $value),
             ...array_map(static fn(AtomicType $atomic): TypeComparison => TypeComparison::containedBy(
@@ -88,8 +93,35 @@ final class ReturnCheck
             return null;
         }
 
+        $opened = self::opened($comparisons, $value, $accepted);
+        if ($opened !== $value) {
+            return self::level($context, $opened, $types);
+        }
+
         // Without a native return type, PHP doesn't check the value.
         return $converted === null || in_array(true, $fits, strict: true) ? Level::Warning : Level::Error;
+    }
+
+    /**
+     * The value with a placeholder for each unknown class that may fit the accepted type, or the same object.
+     *
+     * An object never fits a type such as `int`, and a class string never
+     * fits an object type, whatever the class is.
+     */
+    private static function opened(Comparisons $comparisons, Type $value, Type $accepted): Type
+    {
+        $atomics = [];
+        foreach ($value->atomicTypes as $atomic) {
+            $kept =
+                $comparisons->isUnknown($atomic)
+                && !$comparisons->canBeIdentical(
+                    $atomic instanceof ScalarType ? Type::string() : Type::object(),
+                    $accepted,
+                );
+            $atomics[] = $kept ? $atomic : $comparisons->opened(Type::fromAtomic($atomic))->atomicTypes[0];
+        }
+
+        return $atomics === $value->atomicTypes ? $value : Type::fromAtomics(...$atomics)->withFlags($value->flags);
     }
 
     /**
