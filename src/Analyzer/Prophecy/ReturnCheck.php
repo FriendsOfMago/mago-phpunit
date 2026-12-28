@@ -11,6 +11,7 @@ use Mago\Sdk\Analyzer\Type\AtomicType;
 use Mago\Sdk\Analyzer\Type\NamedObjectType;
 use Mago\Sdk\Analyzer\TypeComparison;
 use Mago\Sdk\Reporting\Level;
+use MagoPHPUnit\Internal\Type\Comparisons;
 use MagoPHPUnit\Internal\Type\SettledType;
 
 use function array_filter;
@@ -74,7 +75,7 @@ final class ReturnCheck
         }
 
         [$accepted, $returned, $converted] = $types;
-        $fits = $context->types->compareMultiple([
+        $fits = (new Comparisons($context->types, $context->codebase))->multiple([
             TypeComparison::containedBy($value, $accepted),
             TypeComparison::containedBy($returned, $value),
             ...array_map(static fn(AtomicType $atomic): TypeComparison => TypeComparison::containedBy(
@@ -112,6 +113,12 @@ final class ReturnCheck
             ),
         ));
 
-        return $plain !== [] && $context->types->canBeIdentical($parameter, Type::fromAtomics(...$plain));
+        return (
+            $plain !== []
+            && (new Comparisons($context->types, $context->codebase))->canBeIdentical(
+                $parameter,
+                Type::fromAtomics(...$plain),
+            )
+        );
     }
 }

@@ -16,6 +16,7 @@ use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Analyzer\TestClass\PHPUnitAttributes;
 use MagoPHPUnit\Analyzer\TestClass\TestClass;
 use MagoPHPUnit\Internal\PHPUnitFeatures;
+use MagoPHPUnit\Internal\Type\Comparisons;
 use MagoPHPUnit\Internal\Type\TypeText;
 
 use function array_map;
@@ -102,7 +103,9 @@ final class ClosureProviderCheck
             $returns[] = [$signature->returnType, $where];
         }
 
-        $answers = $comparisons === [] ? [] : $test->context->types->compareMultiple($comparisons);
+        $answers = $comparisons === []
+            ? []
+            : (new Comparisons($test->context->types, $test->codebase))->multiple($comparisons);
         foreach ($returns as $index => [$returned, $where]) {
             if (($answers[2 * $index] ?? true) || ($answers[(2 * $index) + 1] ?? true)) {
                 continue;

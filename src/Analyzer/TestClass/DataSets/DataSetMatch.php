@@ -17,9 +17,9 @@ use Mago\Sdk\Analyzer\Type\ResourceType;
 use Mago\Sdk\Analyzer\Type\ScalarType;
 use Mago\Sdk\Analyzer\Type\SimpleAtomicType;
 use Mago\Sdk\Analyzer\Type\SimpleAtomicTypeKind;
-use Mago\Sdk\Analyzer\TypeComparator;
 use Mago\Sdk\Analyzer\TypeComparison;
 use Mago\Sdk\Span;
+use MagoPHPUnit\Internal\Type\Comparisons;
 use MagoPHPUnit\Internal\Type\GenericParts;
 use MagoPHPUnit\Internal\Type\SettledType;
 use MagoPHPUnit\Internal\Type\Types;
@@ -59,7 +59,7 @@ final class DataSetMatch
      * @mago-expect lint:excessive-parameter-list
      */
     public static function problems(
-        TypeComparator $types,
+        Comparisons $types,
         MethodMetadataProjection $method,
         array $sets,
         bool $named,
@@ -135,13 +135,13 @@ final class DataSetMatch
      *   Each value with its set's label, its parameter, the types it's compared with and where their results start.
      * @return list<array{string, string, Span, bool}>
      */
-    private static function typeProblems(TypeComparator $types, array $comparisons, array $pending): array
+    private static function typeProblems(Comparisons $types, array $comparisons, array $pending): array
     {
         // Each type has two results in a row: contained by, then can be
         // identical. A value rejected by the native type isn't reported again
         // for the docblock type.
         $problems = [];
-        $results = $comparisons === [] ? [] : $types->compareMultiple($comparisons);
+        $results = $comparisons === [] ? [] : $types->multiple($comparisons);
         foreach ($pending as [$label, $parameter, $value, $expected, $where]) {
             foreach ($expected as $source => [$type, $at]) {
                 if (($results[$at] ?? true) || ($results[$at + 1] ?? true)) {

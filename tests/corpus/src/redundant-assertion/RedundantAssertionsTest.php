@@ -263,27 +263,42 @@ final class RedundantAssertionsTest extends TestCase
     }
 
     /**
-     * A variable changed through a reference keeps its old type in Mago. The
-     * assertion fails when the test runs.
+     * A variable is changed through a reference. The assertion fails when the
+     * test runs, and Mago reports it.
      */
     public function testReferencedVariable(): void
     {
         $value = null;
         $alias = &$value;
         $alias = 5;
+        // @mago-expect analysis:impossible-type-comparison
         self::assertNull($value);
     }
 
     /**
-     * A variable bound as the alias of another keeps its old type in Mago
-     * when the other variable changes. The assertion fails when the test runs.
+     * A variable is bound as the alias of another, and the other variable
+     * changes. The assertion fails when the test runs, and Mago reports it.
      */
     public function testReferenceAlias(): void
     {
         $base = 1;
         $alias = &$base;
         $base = null;
+        // @mago-expect analysis:impossible-type-comparison
         self::assertIsInt($alias);
+    }
+
+    /**
+     * A variable changed through a property bound to it keeps its old type in
+     * Mago. The assertion fails when the test runs.
+     */
+    public function testReferenceProperty(): void
+    {
+        $value = null;
+        $holder = new \stdClass();
+        $holder->alias = &$value;
+        $holder->alias = 5;
+        self::assertNull($value);
     }
 
     /**

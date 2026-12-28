@@ -14,6 +14,7 @@ use Mago\Sdk\Span;
 use MagoPHPUnit\Analyzer\Support\KnownHierarchy;
 use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Analyzer\TestClass\TestClass;
+use MagoPHPUnit\Internal\Type\Comparisons;
 use MagoPHPUnit\Internal\Type\GenericParts;
 use MagoPHPUnit\Internal\Type\TypeText;
 use WeakMap;
@@ -136,7 +137,9 @@ final class DependencyCheck
         }
 
         // Each type has two answers in a row. The first is contained by, and the second is can be identical.
-        $answers = $comparisons === [] ? [] : $test->context->types->compareMultiple($comparisons);
+        $answers = $comparisons === []
+            ? []
+            : (new Comparisons($test->context->types, $test->codebase))->multiple($comparisons);
         $map = self::$reported ?? new WeakMap();
         self::$reported = $map;
 

@@ -107,8 +107,8 @@ final class SettledValue
     private static function referenced(NodeAnalysisContext $context, Node $variable): bool
     {
         // A reference can be written as `$alias = &$name`, `$name = &$base` or `use (&$name)`. Mago
-        // keeps the variable's type after a change through an alias. Outside a method, the whole
-        // file is searched.
+        // keeps the variable's type after a change through some aliases, such as the property in
+        // `$object->alias = &$name`. Outside a method, the whole file is searched.
         $source = $context->source;
         $span = self::method($context, $variable) ?? new Span(0, strlen($source->contents));
         $code = substr(CodeMask::code($source->contents), $span->start, $span->length());

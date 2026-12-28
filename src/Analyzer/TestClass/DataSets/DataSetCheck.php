@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace MagoPHPUnit\Analyzer\TestClass\DataSets;
 
 use Mago\Sdk\Analyzer\Metadata\MethodMetadataProjection;
-use Mago\Sdk\Analyzer\TypeComparator;
 use Mago\Sdk\SourceLocation;
 use Mago\Sdk\Span;
 use MagoPHPUnit\Analyzer\Support\Reporter;
 use MagoPHPUnit\Analyzer\TestClass\TestClass;
+use MagoPHPUnit\Internal\Type\Comparisons;
 
 use function array_key_exists;
 use function count;
@@ -85,7 +85,7 @@ final class DataSetCheck
             . '()';
         $trait = Dependencies::traitOf($test, $method->identifier->class ?? '');
         foreach (self::problems(
-            $test->context->types,
+            new Comparisons($test->context->types, $test->codebase),
             $method,
             $name,
             $sets,
@@ -126,7 +126,7 @@ final class DataSetCheck
      * @mago-expect lint:no-boolean-flag-parameter
      */
     private static function problems(
-        TypeComparator $types,
+        Comparisons $types,
         MethodMetadataProjection $method,
         string $name,
         array $sets,

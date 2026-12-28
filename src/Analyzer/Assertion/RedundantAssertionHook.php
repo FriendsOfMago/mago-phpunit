@@ -15,6 +15,7 @@ use Mago\Sdk\Syntax\CallArgument;
 use Mago\Sdk\Syntax\CallExpression;
 use Mago\Sdk\Syntax\NodeKind;
 use MagoPHPUnit\Analyzer\Support\Reporter;
+use MagoPHPUnit\Internal\Type\Comparisons;
 use MagoPHPUnit\Internal\Type\Types;
 
 use function array_keys;
@@ -234,7 +235,10 @@ final class RedundantAssertionHook implements MethodCallAnalysisHook
         return (
             $expected !== ''
             && Types::objectsOnly($type)
-            && $context->types->isContainedBy($type, Type::namedObject($expected))
+            && (new Comparisons($context->types, $context->codebase))->isContainedBy(
+                $type,
+                Type::namedObject($expected),
+            )
         );
     }
 

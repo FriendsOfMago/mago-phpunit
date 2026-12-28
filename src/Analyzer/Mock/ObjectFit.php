@@ -11,6 +11,7 @@ use Mago\Sdk\Analyzer\Type\EnumType;
 use Mago\Sdk\Analyzer\Type\NamedObjectType;
 use Mago\Sdk\Analyzer\TypeComparison;
 use MagoPHPUnit\Analyzer\Support\KnownHierarchy;
+use MagoPHPUnit\Internal\Type\Comparisons;
 use MagoPHPUnit\Internal\Type\Types;
 
 use function array_filter;
@@ -69,7 +70,7 @@ final class ObjectFit
             }
         }
 
-        $answers = $context->types->compareMultiple($comparisons);
+        $answers = (new Comparisons($context->types, $context->codebase))->multiple($comparisons);
         $next = 0;
         $results = [];
         $unsure = [];
