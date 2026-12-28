@@ -22,7 +22,9 @@ use Mago\Sdk\Analyzer\Type\Variance;
 use Mago\Sdk\Analyzer\TypeComparator;
 use Mago\Sdk\Analyzer\TypeComparison;
 
+use function array_chunk;
 use function array_map;
+use function array_merge;
 use function count;
 
 /**
@@ -41,6 +43,11 @@ use function count;
  */
 final class Comparisons
 {
+    /**
+     * The most comparisons in one request. The SDK throws for more than 65,536.
+     */
+    private const BATCH = 65_536;
+
     /**
      * The number of templates by class name.
      *
@@ -62,14 +69,19 @@ final class Comparisons
      */
     public function multiple(array $comparisons): array
     {
-        return $this->types->compareMultiple(array_map(
-            fn(TypeComparison $comparison): TypeComparison => new TypeComparison(
-                $comparison->kind,
-                $this->filled($comparison->left),
-                $this->filled($comparison->right),
-            ),
-            $comparisons,
-        ));
+        $results = [];
+        foreach (array_chunk($comparisons, self::BATCH) as $batch) {
+            $results[] = $this->types->compareMultiple(array_map(
+                fn(TypeComparison $comparison): TypeComparison => new TypeComparison(
+                    $comparison->kind,
+                    $this->filled($comparison->left),
+                    $this->filled($comparison->right),
+                ),
+                $batch,
+            ));
+        }
+
+        return array_merge(...$results);
     }
 
     /**
