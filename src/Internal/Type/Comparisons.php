@@ -23,8 +23,10 @@ use Mago\Sdk\Analyzer\TypeComparator;
 use Mago\Sdk\Analyzer\TypeComparison;
 
 use function array_chunk;
+use function array_keys;
 use function array_map;
 use function array_merge;
+use function array_values;
 use function count;
 
 /**
@@ -39,6 +41,7 @@ use function count;
  * @internal
  *
  * @mago-expect lint:cyclomatic-complexity
+ * @mago-expect lint:kan-defect
  * @mago-expect lint:too-many-methods
  */
 final class Comparisons
@@ -82,6 +85,40 @@ final class Comparisons
         }
 
         return array_merge(...$results);
+    }
+
+    /**
+     * Whether no value of each input type fits its container type, in the same order.
+     *
+     * Most inputs are contained by their container. Only the others are
+     * compared a second time.
+     *
+     * @param list<array{Type, Type}> $pairs Each input type with its container type.
+     *
+     * @return list<bool>
+     */
+    public function rejected(array $pairs): array
+    {
+        $comparisons = [];
+        foreach ($pairs as [$input, $container]) {
+            $comparisons[] = TypeComparison::containedBy($input, $container);
+        }
+
+        $rejected = [];
+        $others = [];
+        foreach ($this->multiple($comparisons) as $index => $contained) {
+            $rejected[] = false;
+            if (!$contained) {
+                $others[$index] = TypeComparison::canBeIdentical(...$pairs[$index]);
+            }
+        }
+
+        $indexes = array_keys($others);
+        foreach ($this->multiple(array_values($others)) as $index => $identical) {
+            $rejected[$indexes[$index]] = !$identical;
+        }
+
+        return $rejected;
     }
 
     /**

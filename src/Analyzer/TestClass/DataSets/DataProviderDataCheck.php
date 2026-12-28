@@ -225,9 +225,9 @@ final class DataProviderDataCheck
      * class between them declares a private provider of the same name,
      * PHPUnit 10 calls that one instead, which isn't followed here.
      *
-     * The test and the provider of the first few subclasses are looked up
-     * in one request. The rest are only looked up when none of those uses
-     * the provider, since each lookup returns the whole method.
+     * A few subclasses are looked up first. The rest are only looked up when
+     * none of those uses the provider, since each lookup returns the whole
+     * method.
      *
      * @param string $name The provider name in the attribute or tag.
      */
@@ -251,6 +251,8 @@ final class DataProviderDataCheck
     /**
      * Whether one of the subclasses runs the test with the provider.
      *
+     * The test is only looked up in the subclasses that don't override the provider.
+     *
      * @param list<string> $subclasses
      */
     private static function usedBy(
@@ -260,26 +262,25 @@ final class DataProviderDataCheck
         string $name,
         array $subclasses,
     ): bool {
-        if ($subclasses === []) {
-            return false;
+        $providers = $subclasses === []
+            ? []
+            : $test->codebase->getMultipleDeclaringMethods(array_map(
+                static fn(string $subclass): MemberIdentifier => new MemberIdentifier($subclass, $name),
+                $subclasses,
+            ));
+        $tests = [];
+        foreach ($providers as $index => $found) {
+            // Two methods of one trait used under the same name have the same class, so the whole identifier is compared.
+            if ($found !== null && !$found->identifier->equals($provider->identifier)) {
+                continue;
+            }
+
+            $tests[] = new MemberIdentifier($subclasses[$index], $method->name ?? '');
         }
 
-        $lookups = [];
-        foreach ($subclasses as $subclass) {
-            $lookups[] = new MemberIdentifier($subclass, $method->name ?? '');
-            $lookups[] = new MemberIdentifier($subclass, $name);
-        }
-
-        $found = $test->codebase->getMultipleDeclaringMethods($lookups);
         $tested = strtolower($method->identifier->class ?? '');
-        foreach ($subclasses as $index => $subclass) {
-            $runs = $found[2 * $index] ?? null;
-            $uses = $found[(2 * $index) + 1] ?? null;
-            if (
-                strtolower($runs?->identifier->class ?? '') === $tested
-                // Two methods of one trait used under the same name have the same class, so the whole identifier is compared.
-                && ($uses === null || $uses->identifier->equals($provider->identifier))
-            ) {
+        foreach ($tests === [] ? [] : $test->codebase->getMultipleDeclaringMethods($tests) as $found) {
+            if (strtolower($found?->identifier->class ?? '') === $tested) {
                 return true;
             }
         }

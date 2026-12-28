@@ -15,6 +15,20 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * A comment in the method's header doesn't hide it.
+ */
+final class NonPublicTestWithACommentTest extends TestCase
+{
+    #[TestWith([1])]
+    // @mago-expect analysis:phpunit/non-public-test
+    // @mago-expect analysis:unused-method
+    private /* {see testTwo()}; */ static function /* (note) */ testOne(int $number): void
+    {
+        self::assertGreaterThan(0, $number);
+    }
+}
+
 final class NonPublicTestsTest extends TestCase
 {
     #[Test]
