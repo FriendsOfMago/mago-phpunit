@@ -33,7 +33,10 @@ Check these settings too:
   the `[extension-hosts.phpunit]` block. Mago stops with an error when the same checks are
   registered by two extensions.
 
-Run `vendor/bin/mago extension list` from the project root to check that the extension is loaded.
+Run `vendor/bin/mago extension list` from the project root to check that the extension is loaded. If
+it stops with `Unsupported analyzer protocol version`, the Mago binary and the extension's SDK are
+from different versions. Use the project's `vendor/bin/mago`, also in your editor and in CI.
+
 Then run `vendor/bin/mago analyze` and `vendor/bin/mago lint` as usual.
 
 The worker path is relative to the project root. The `-d` options turn off Xdebug and pcov in the

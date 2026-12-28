@@ -10,6 +10,10 @@ zensical := "0.1.1"
 validate:
     composer validate --strict --no-check-publish
 
+# Check the CLI and the worker SDK together before running the corpus.
+validate-worker:
+    {{mago}} --workspace tests/corpus extension validate
+
 test:
     vendor/bin/phpunit --configuration phpunit.xml
 
@@ -59,9 +63,9 @@ docs-env:
     test "$(.venv/bin/zensical --version 2>/dev/null)" = "{{zensical}}" || (python3 -m venv .venv && .venv/bin/pip install --quiet "zensical=={{zensical}}")
 
 # Everything CI runs.
-check-ci: validate format-check lint analyze docblocks test test-corpus
+check-ci: validate validate-worker format-check lint analyze docblocks test test-corpus
 
 # The checks for the lowest supported Mago version. The format and lint
 # checks are left out. Format and lint results can differ with an older
 # Mago version.
-check-lowest: validate analyze test test-corpus
+check-lowest: validate validate-worker analyze test test-corpus
