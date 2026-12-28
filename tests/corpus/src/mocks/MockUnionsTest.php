@@ -243,33 +243,22 @@ final class MockUnionsTest extends TestCase
     }
 
     /**
-     * A mock of an unrelated class also satisfies this native union.
-     */
-    public function testNativeUnionPassedAsArgument(Thing|MockObject $value): void
-    {
-        // @mago-expect analysis:possibly-invalid-argument
-        $this->takesThing($value);
-    }
-
-    /**
-     * A union in a docblock also allows a mock of an unrelated class, even
-     * when the other member is a subclass of the expected type.
+     * A union mock in a docblock is accepted where the mocked type is expected.
+     *
+     * So is the union mock of a subclass.
      */
     public function testPassedAsArgument(): void
     {
-        // @mago-expect analysis:possibly-invalid-argument
         $this->takesThing($this->thing);
-        // @mago-expect analysis:possibly-invalid-argument
         $this->takesThing($this->special);
     }
 
     /**
-     * A nullable union can hold either null or an unrelated mock.
+     * A union that may hold null is still reported for the null.
      */
     public function testNullablePassedAsArgument(): void
     {
         // @mago-expect analysis:possibly-null-argument
-        // @mago-expect analysis:possibly-invalid-argument
         $this->takesThing($this->maybe);
     }
 
@@ -307,6 +296,209 @@ final class MockUnionsTest extends TestCase
         // @mago-expect analysis:non-existent-method
         $this->stub->expects($this->once());
     }
+}
+
+/**
+ * Declares the mocks used by its subclass.
+ */
+abstract class NativeMockUnionBase extends TestCase
+{
+    protected Thing|MockObject|null $inherited = null;
+
+    /**
+     * A mock documented as a union in the parent class.
+     *
+     * @var \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject
+     */
+    protected $documented;
+
+    /**
+     * Returns a mock with a native union type.
+     */
+    protected function inheritedHelper(): Thing|MockObject
+    {
+        return $this->createMock(Thing::class);
+    }
+
+    /**
+     * Returns a mock documented as a union.
+     *
+     * @return \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject
+     */
+    abstract protected function abstractHelper(): object;
+}
+
+/**
+ * Passes mocks with a native union type, which also takes a mock of an unrelated class.
+ */
+final class NativeMockUnionsTest extends NativeMockUnionBase
+{
+    private Thing|MockObject $native;
+
+    private static Thing|MockObject $static;
+
+    /**
+     * A mock with the same union in the native type and in the docblock.
+     *
+     * @var \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject
+     */
+    private Thing|MockObject $both;
+
+    /**
+     * A mock with a union only in the docblock.
+     *
+     * @var \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject
+     */
+    private object $mock;
+
+    /**
+     * Builds the mocks.
+     */
+    protected function setUp(): void
+    {
+        $this->native = $this->createMock(Thing::class);
+        self::$static = $this->createMock(Thing::class);
+        $this->both = $this->createMock(Thing::class);
+        $this->mock = $this->createMock(Thing::class);
+    }
+
+    /**
+     * A property with a native union is reported, also one from the parent class.
+     */
+    public function testProperty(): void
+    {
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($this->native);
+        // @mago-expect analysis:possibly-null-argument
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($this->inherited);
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing(self::$static);
+    }
+
+    /**
+     * A property with a union in its docblock isn't reported, also one from the parent class.
+     */
+    public function testDocumentedProperty(): void
+    {
+        $this->takesThing($this->mock);
+        $this->takesThing($this->both);
+        $this->takesThing($this->documented);
+    }
+
+    /**
+     * A parameter with a native union is reported, also after a call on it. A documented one isn't.
+     *
+     * @param \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject $documented
+     *   A mock.
+     */
+    public function testParameter(Thing|MockObject $native, object $documented): void
+    {
+        $native->method('onlyOnThing');
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($native);
+        $this->takesThing($documented);
+    }
+
+    /**
+     * A parameter with a native union isn't reported after another value is assigned to it.
+     */
+    public function testAssignedParameter(Thing|MockObject $first, Thing|MockObject $second): void
+    {
+        $first = $this->documentedHelper();
+        $this->takesThing($first);
+        foreach ([$this->documentedHelper()] as $second) {
+            $this->takesThing($second);
+        }
+    }
+
+    /**
+     * A parameter with a native union isn't reported when an inline tag documents it.
+     */
+    public function testInlineTag(Thing|MockObject $value): void
+    {
+        // @mago-expect analysis:redundant-docblock-type
+        /** @var \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject $value */
+        $this->takesThing($value);
+    }
+
+    /**
+     * A call to a method with a native union return type is reported, and a documented one isn't.
+     */
+    public function testReturn(): void
+    {
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($this->nativeHelper(max(1, 2)));
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing(self::staticHelper());
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($this->nativeHelper(count([')'])));
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing(parent::inheritedHelper());
+        $this->takesThing($this->inheritedHelper());
+        $this->takesThing($this->abstractHelper());
+        $this->takesThing($this->documentedHelper());
+    }
+
+    /**
+     * The declaration behind a local variable isn't looked up, so it isn't reported.
+     */
+    public function testLocalVariable(): void
+    {
+        $local = $this->nativeHelper(1);
+        $this->takesThing($local);
+    }
+
+    /**
+     * Returns a mock with a native union type.
+     */
+    private function nativeHelper(int $count): Thing|MockObject
+    {
+        unset($count);
+
+        return $this->native;
+    }
+
+    /**
+     * Returns an object with a native union type.
+     */
+    private static function staticHelper(): Thing|MockObject
+    {
+        return new Thing();
+    }
+
+    /**
+     * Returns a mock documented as a union.
+     *
+     * @return \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject
+     */
+    private function documentedHelper(): object
+    {
+        return $this->mock;
+    }
+
+    /**
+     * Overrides the parent's native union with a documented one.
+     *
+     * @return \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject
+     */
+    protected function inheritedHelper(): Thing|MockObject
+    {
+        return $this->mock;
+    }
+
+    /**
+     * Implements a method with the docblock type only in the parent class.
+     */
+    protected function abstractHelper(): Thing|MockObject
+    {
+        return $this->mock;
+    }
+
+    /**
+     * Stands in for code that takes the mocked type.
+     */
+    private function takesThing(Thing $thing): void {}
 }
 
 // Corpus: PHPUnit 12 only.
