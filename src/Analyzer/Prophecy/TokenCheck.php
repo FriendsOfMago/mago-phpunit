@@ -11,6 +11,7 @@ use Mago\Sdk\Analyzer\Type\ScalarType;
 use Mago\Sdk\Analyzer\Type\ScalarTypeKind;
 use Mago\Sdk\Analyzer\TypeComparison;
 use Mago\Sdk\Reporting\Level;
+use MagoPHPUnit\Internal\Type\Comparisons;
 
 use function array_unique;
 use function count;
@@ -51,7 +52,7 @@ final class TokenCheck
 
         // `is_int()` is false for a float argument, and a `float` parameter
         // turns an int into a float.
-        [$overlap, $nativeOverlap] = $context->types->compareMultiple([
+        [$overlap, $nativeOverlap] = (new Comparisons($context->types, $context->codebase))->multiple([
             TypeComparison::canBeIdentical($declared, $need),
             TypeComparison::canBeIdentical($native ?? $declared, $need),
         ]);
@@ -92,7 +93,7 @@ final class TokenCheck
         }
 
         // `===` is false between an int and a float.
-        [$overlap, $nativeOverlap] = $context->types->compareMultiple([
+        [$overlap, $nativeOverlap] = (new Comparisons($context->types, $context->codebase))->multiple([
             TypeComparison::canBeIdentical($value, $taken),
             TypeComparison::canBeIdentical($value, $nativeTaken ?? $taken),
         ]);
@@ -133,7 +134,7 @@ final class TokenCheck
             return null;
         }
 
-        [$overlap, $nativeOverlap] = $context->types->compareMultiple([
+        [$overlap, $nativeOverlap] = (new Comparisons($context->types, $context->codebase))->multiple([
             TypeComparison::canBeIdentical($declared, $converted),
             TypeComparison::canBeIdentical($native ?? $declared, $converted),
         ]);

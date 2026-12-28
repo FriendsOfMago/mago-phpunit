@@ -16,6 +16,7 @@ use Mago\Sdk\Analyzer\Type\ScalarTypeKind;
 use Mago\Sdk\Reporting\Level;
 use Mago\Sdk\Syntax\CallExpression;
 use MagoPHPUnit\Analyzer\Support\Reporter;
+use MagoPHPUnit\Internal\Type\Comparisons;
 use MagoPHPUnit\Internal\Type\SettledType;
 use MagoPHPUnit\Internal\Type\Types;
 use MagoPHPUnit\Internal\Type\TypeText;
@@ -77,7 +78,13 @@ final class ProphecyYieldHook implements MethodCallAnalysisHook
         // is compared with it, also when the docblock type has a template.
         $native = $method->declaredReturnType?->type;
         $name = "{$class}::{$method->originalName}()";
-        if ($native !== null && !$context->types->isContainedBy(Type::namedObject('Generator'), $native)) {
+        if (
+            $native !== null
+            && !(new Comparisons($context->types, $context->codebase))->isContainedBy(
+                Type::namedObject('Generator'),
+                $native,
+            )
+        ) {
             Reporter::report(
                 $context,
                 Level::Error,
@@ -124,7 +131,7 @@ final class ProphecyYieldHook implements MethodCallAnalysisHook
         $expected = Type::fromAtomic(
             new KeyedArrayType(null, Type::fromAtomic(new ScalarType(ScalarTypeKind::ArrayKey)), $yielded, false),
         );
-        if ($context->types->isContainedBy($items, $expected)) {
+        if ((new Comparisons($context->types, $context->codebase))->isContainedBy($items, $expected)) {
             return;
         }
 
