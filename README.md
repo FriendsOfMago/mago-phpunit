@@ -90,29 +90,9 @@ Exclude only the nested copy in the existing `[source]` table, adapting the path
 excludes = ["**/example/package/vendor/phpunit/phpunit/**"]
 ```
 
+For a symlinked package, keep both `**` wildcards. A literal path such as
+`vendor/example/package/vendor/phpunit/phpunit/` can miss the linked files.
 Keep the project's own PHPUnit sources in `includes`. Run `vendor/bin/mago analyze` again.
-
-### Optional worker cache
-
-With Mago 1.74.0 or later and PHP OPcache installed, the worker can reuse compiled PHP files
-between runs. Replace the existing `command` in `[extension-hosts.phpunit]` with the following.
-
-```toml
-command = [
-    "php",
-    "-d", "xdebug.mode=off",
-    "-d", "pcov.enabled=0",
-    "-d", "opcache.enable_cli=1",
-    "-d", "opcache.file_cache=${MAGO_EXTENSION_CACHE_DIR}",
-    "-d", "opcache.file_cache_only=1",
-    "vendor/friendsofmago/mago-phpunit/resources/worker.php",
-]
-```
-
-Leave `${MAGO_EXTENSION_CACHE_DIR}` as written. Mago creates a
-[cache directory for each host](https://mago.carthage.software/1.74.0/en/extensions/configuration/#cache-directory)
-and PHP expands the variable at startup. Use the default command above if Mago cannot create
-the directory. You can delete the cache between runs.
 
 ## Documentation
 
