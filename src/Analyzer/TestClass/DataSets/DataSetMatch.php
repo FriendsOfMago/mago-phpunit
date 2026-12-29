@@ -17,7 +17,6 @@ use Mago\Sdk\Analyzer\Type\ResourceType;
 use Mago\Sdk\Analyzer\Type\ScalarType;
 use Mago\Sdk\Analyzer\Type\SimpleAtomicType;
 use Mago\Sdk\Analyzer\Type\SimpleAtomicTypeKind;
-use Mago\Sdk\Analyzer\TypeComparison;
 use Mago\Sdk\Span;
 use MagoPHPUnit\Internal\Type\Comparisons;
 use MagoPHPUnit\Internal\Type\GenericParts;
@@ -116,8 +115,7 @@ final class DataSetMatch
                     }
 
                     $expected[$source] = [$type, count($comparisons)];
-                    $comparisons[] = TypeComparison::containedBy($value, $type);
-                    $comparisons[] = TypeComparison::canBeIdentical($value, $type);
+                    $comparisons[] = [$value, $type];
                 }
 
                 $pending[] = [$set->label, $parameter, $value, $expected, $set->where];
@@ -130,21 +128,19 @@ final class DataSetMatch
     /**
      * The problems of the values that don't fit the types they're compared with.
      *
-     * @param list<TypeComparison> $comparisons
+     * @param list<array{Type, Type}> $comparisons Each value with a type it's compared with.
      * @param list<array{string, ParameterMetadata, Type, array<'native'|'docblock', array{Type, int}>, Span}> $pending
-     *   Each value with its set's label, its parameter, the types it's compared with and where their results start.
+     *   Each value with its set's label, its parameter, the types it's compared with and the index of each comparison.
      * @return list<array{string, string, Span, bool}>
      */
     private static function typeProblems(Comparisons $types, array $comparisons, array $pending): array
     {
-        // Each type has two results in a row: contained by, then can be
-        // identical. A value rejected by the native type isn't reported again
-        // for the docblock type.
+        // A value rejected by the native type isn't reported again for the docblock type.
         $problems = [];
-        $results = $comparisons === [] ? [] : $types->multiple($comparisons);
+        $rejected = $types->rejected($comparisons);
         foreach ($pending as [$label, $parameter, $value, $expected, $where]) {
             foreach ($expected as $source => [$type, $at]) {
-                if (($results[$at] ?? true) || ($results[$at + 1] ?? true)) {
+                if (!($rejected[$at] ?? false)) {
                     continue;
                 }
 

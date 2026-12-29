@@ -4,11 +4,13 @@
  * Worker entrypoint for projects. This TOML block adds the extension:
  *
  *     [extension-hosts.phpunit]
- *     command = ["php", "-d", "xdebug.mode=off", "-d", "pcov.enabled=0", "vendor/friendsofmago/mago-phpunit/resources/worker.php"]
+ *     command = ["php", "-d", "xdebug.mode=off", "-d", "pcov.enabled=0", "-d", "opcache.enable_cli=1", "-d", "opcache.file_cache=${MAGO_EXTENSION_CACHE_DIR}", "vendor/friendsofmago/mago-phpunit/resources/worker.php"]
  *
  * `-d xdebug.mode=off` turns off Xdebug, and `-d pcov.enabled=0` turns off
  * the pcov coverage driver. Either one slows the worker down while it's on.
- * PHP ignores each option when its extension isn't installed.
+ * The opcache options keep the compiled PHP files between runs, in a directory
+ * created by Mago 1.74.0 or later for the project. PHP ignores each option when
+ * its extension isn't installed.
  */
 
 declare(strict_types=1);

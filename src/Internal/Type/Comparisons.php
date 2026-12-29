@@ -11,11 +11,16 @@ use Mago\Sdk\Analyzer\Type\AtomicType;
 use Mago\Sdk\Analyzer\Type\CallableParameter;
 use Mago\Sdk\Analyzer\Type\CallableSignature;
 use Mago\Sdk\Analyzer\Type\CallableType;
+use Mago\Sdk\Analyzer\Type\ClassLikeStringType;
+use Mago\Sdk\Analyzer\Type\EnumType;
+use Mago\Sdk\Analyzer\Type\GenericParameterType;
 use Mago\Sdk\Analyzer\Type\IterableType;
 use Mago\Sdk\Analyzer\Type\KeyedArrayType;
 use Mago\Sdk\Analyzer\Type\ListElement;
 use Mago\Sdk\Analyzer\Type\ListType;
 use Mago\Sdk\Analyzer\Type\NamedObjectType;
+use Mago\Sdk\Analyzer\Type\ReferenceType;
+use Mago\Sdk\Analyzer\Type\ScalarType;
 use Mago\Sdk\Analyzer\Type\SimpleAtomicType;
 use Mago\Sdk\Analyzer\Type\SimpleAtomicTypeKind;
 use Mago\Sdk\Analyzer\Type\Variance;
@@ -23,8 +28,11 @@ use Mago\Sdk\Analyzer\TypeComparator;
 use Mago\Sdk\Analyzer\TypeComparison;
 
 use function array_chunk;
+use function array_filter;
+use function array_keys;
 use function array_map;
 use function array_merge;
+use function array_values;
 use function count;
 
 /**
@@ -39,6 +47,7 @@ use function count;
  * @internal
  *
  * @mago-expect lint:cyclomatic-complexity
+ * @mago-expect lint:kan-defect
  * @mago-expect lint:too-many-methods
  */
 final class Comparisons
@@ -54,6 +63,11 @@ final class Comparisons
      * @var array<string, int>
      */
     private array $counts = [];
+
+    /**
+     * Whether an unknown class is replaced too, as in `opened()`.
+     */
+    private bool $opens = false;
 
     public function __construct(
         private readonly TypeComparator $types,
@@ -85,6 +99,40 @@ final class Comparisons
     }
 
     /**
+     * Whether no value of each input type fits its container type, in the same order.
+     *
+     * Most inputs are contained by their container. Only the others are
+     * compared a second time.
+     *
+     * @param list<array{Type, Type}> $pairs Each input type with its container type.
+     *
+     * @return list<bool>
+     */
+    public function rejected(array $pairs): array
+    {
+        $comparisons = [];
+        foreach ($pairs as [$input, $container]) {
+            $comparisons[] = TypeComparison::containedBy($input, $container);
+        }
+
+        $rejected = [];
+        $others = [];
+        foreach ($this->multiple($comparisons) as $index => $contained) {
+            $rejected[] = false;
+            if (!$contained) {
+                $others[$index] = TypeComparison::canBeIdentical(...$pairs[$index]);
+            }
+        }
+
+        $indexes = array_keys($others);
+        foreach ($this->multiple(array_values($others)) as $index => $identical) {
+            $rejected[$indexes[$index]] = !$identical;
+        }
+
+        return $rejected;
+    }
+
+    /**
      * Whether the input type is contained by the container type.
      */
     public function isContainedBy(Type $input, Type $container): bool
@@ -98,6 +146,71 @@ final class Comparisons
     public function canBeIdentical(Type $left, Type $right): bool
     {
         return $this->types->canBeIdentical($this->filled($left), $this->filled($right));
+    }
+
+    /**
+     * The value's type with a placeholder for each unknown class, or the same object when every class is known.
+     *
+     * An object of a class that isn't installed, or whose class has a parent
+     * that isn't installed, may be an instance of any class. The other parts
+     * of the type are kept, so they're still compared.
+     */
+    public function opened(Type $value): Type
+    {
+        $this->opens = true;
+        try {
+            return $this->filled($value);
+        } finally {
+            $this->opens = false;
+        }
+    }
+
+    /**
+     * Whether the type is an object or a class string of a class that isn't known, or whose parents aren't all known.
+     */
+    public function isUnknown(AtomicType $atomic): bool
+    {
+        if ($atomic instanceof GenericParameterType) {
+            return array_filter($atomic->constraint->atomicTypes, $this->isUnknown(...)) !== [];
+        }
+
+        $refinement = $atomic instanceof ScalarType ? $atomic->refinement : null;
+        if ($refinement instanceof ClassLikeStringType) {
+            $constraint = $refinement->constraint;
+
+            return (
+                $constraint !== null
+                && $this->isUnknown($constraint)
+                || ($refinement->literal ?? '') !== ''
+                && !$this->isComplete($refinement->literal)
+            );
+        }
+
+        if ($atomic instanceof ReferenceType) {
+            return true;
+        }
+
+        if ($atomic instanceof EnumType) {
+            return !$this->isComplete($atomic->name);
+        }
+
+        return (
+            $atomic instanceof NamedObjectType
+            && (
+                !$this->isComplete($atomic->name)
+                || array_filter($atomic->intersections ?? [], $this->isUnknown(...)) !== []
+            )
+        );
+    }
+
+    /**
+     * Whether the class is known with all its parents and interfaces.
+     *
+     * A type without a name, which the SDK doesn't look up, counts as known.
+     */
+    private function isComplete(string $class): bool
+    {
+        return $class === '' || $this->codebase->getClassLike($class)?->hasIncompleteHierarchy() === false;
     }
 
     /**
@@ -122,6 +235,7 @@ final class Comparisons
     private function atomic(AtomicType $atomic): AtomicType
     {
         return match (true) {
+            $this->opens && $this->isUnknown($atomic) => new SimpleAtomicType(SimpleAtomicTypeKind::Placeholder),
             $atomic instanceof NamedObjectType => $this->object($atomic),
             $atomic instanceof ListType => $this->list($atomic),
             $atomic instanceof KeyedArrayType => $this->keyedArray($atomic),

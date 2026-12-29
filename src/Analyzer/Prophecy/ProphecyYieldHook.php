@@ -26,6 +26,8 @@ use MagoPHPUnit\Internal\Type\YieldedType;
  * Reports a `willYield()` call that doesn't fit the prophesized method.
  *
  * @internal
+ *
+ * @mago-expect lint:cyclomatic-complexity
  */
 final class ProphecyYieldHook implements MethodCallAnalysisHook
 {
@@ -131,7 +133,14 @@ final class ProphecyYieldHook implements MethodCallAnalysisHook
         $expected = Type::fromAtomic(
             new KeyedArrayType(null, Type::fromAtomic(new ScalarType(ScalarTypeKind::ArrayKey)), $yielded, false),
         );
-        if ((new Comparisons($context->types, $context->codebase))->isContainedBy($items, $expected)) {
+        $comparisons = new Comparisons($context->types, $context->codebase);
+        if ($comparisons->isContainedBy($items, $expected)) {
+            return;
+        }
+
+        // An item of a class that isn't known, or whose parents aren't all known, may still fit.
+        $opened = $comparisons->opened($items);
+        if ($opened !== $items && $comparisons->isContainedBy($opened, $expected)) {
             return;
         }
 

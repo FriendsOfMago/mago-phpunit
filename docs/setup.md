@@ -19,7 +19,7 @@ is set in an `[extension-hosts.*]` table in `mago.toml`. Add this block to `mago
 
 ```toml
 [extension-hosts.phpunit]
-command = ["php", "-d", "xdebug.mode=off", "-d", "pcov.enabled=0", "vendor/friendsofmago/mago-phpunit/resources/worker.php"]
+command = ["php", "-d", "xdebug.mode=off", "-d", "pcov.enabled=0", "-d", "opcache.enable_cli=1", "-d", "opcache.file_cache=${MAGO_EXTENSION_CACHE_DIR}", "vendor/friendsofmago/mago-phpunit/resources/worker.php"]
 ```
 
 Check these settings too:
@@ -33,11 +33,33 @@ Check these settings too:
   the `[extension-hosts.phpunit]` block. Mago stops with an error when the same checks are
   registered by two extensions.
 
-Run `vendor/bin/mago extension list` from the project root to check that the extension is loaded.
+Run `vendor/bin/mago extension list` from the project root to check that the extension is loaded. If
+it stops with `Unsupported analyzer protocol version`, the Mago binary and the extension's SDK are
+from different versions. Use the project's `vendor/bin/mago`, also in your editor and in CI.
+
 Then run `vendor/bin/mago analyze` and `vendor/bin/mago lint` as usual.
 
 The worker path is relative to the project root. The `-d` options turn off Xdebug and pcov in the
-worker, since both slow it down. PHP ignores each option when Xdebug or pcov isn't installed.
+worker, since both slow it down, and let OPcache keep the compiled PHP files between runs, in a
+[directory created by Mago](https://mago.carthage.software/1.74.0/en/extensions/configuration/#cache-directory)
+for the project. PHP ignores the options of an extension that isn't installed. The directory needs
+Mago 1.74.0 or later. With an older version, leave out the two `opcache` options and the `-d` before
+each one, since they make the worker a bit slower there.
 
 The [checks](analyzer/checks.md) and the [linter rules](linter/index.md) are listed with what they
 report, and with how to turn one off.
+
+### When a PHPUnit method appears to be missing
+
+If Mago reports `non-existent-method` on `willReturnStrictMap()` with PHPUnit 13, check
+whether a linked dependency has its own `vendor/phpunit/phpunit` directory. Reading a second
+copy of PHPUnit can also prevent the extension from checking mock return values.
+Exclude only the nested copy in the existing `[source]` table, adapting the path to the package.
+
+```toml
+excludes = ["**/example/package/vendor/phpunit/phpunit/**"]
+```
+
+For a symlinked package, keep both `**` wildcards. A literal path such as
+`vendor/example/package/vendor/phpunit/phpunit/` can miss the linked files.
+Keep the project's own PHPUnit sources in `includes`. Run `vendor/bin/mago analyze` again.
