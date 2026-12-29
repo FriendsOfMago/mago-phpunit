@@ -401,24 +401,96 @@ final class NativeMockUnionsTest extends NativeMockUnionBase
     }
 
     /**
-     * A parameter with a native union isn't reported after another value is assigned to it.
+     * A parameter with a native union is reported when a comment before the call mentions it.
      */
-    public function testAssignedParameter(Thing|MockObject $first, Thing|MockObject $second): void
+    public function testMentionedParameter(Thing|MockObject $value): void
     {
-        $first = $this->documentedHelper();
-        $this->takesThing($first);
-        foreach ([$this->documentedHelper()] as $second) {
-            $this->takesThing($second);
-        }
+        // $value may be a mock of another class.
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($value);
     }
 
     /**
-     * A parameter with a native union isn't reported when an inline tag documents it.
+     * A parameter with a native union is reported after it's read, and each time it's passed.
+     */
+    public function testReadParameter(Thing|MockObject $value): void
+    {
+        echo get_debug_type($value);
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($value);
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($value);
+    }
+
+    /**
+     * A documented parameter isn't reported after a comment, a read or an earlier call with it.
+     *
+     * @param \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject $value
+     *   A mock.
+     */
+    public function testReadDocumentedParameter(object $value): object
+    {
+        // $value = the documented mock.
+        echo get_debug_type($value);
+        $this->takesThing($value);
+        $seen = [];
+        $seen[spl_object_id($value)] = true;
+        $this->takesThing($value);
+        unset($seen);
+
+        return $value;
+    }
+
+    /**
+     * A documented parameter is reported when the method assigns another value to it.
+     *
+     * @param \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject $first
+     *   A mock.
+     * @param \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject $second
+     *   A mock.
+     * @param \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject $third
+     *   A mock.
+     */
+    public function testAssignedParameter(object $first, object $second, object $third): void
+    {
+        $first = $this->nativeHelper(1);
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($first);
+        foreach ([$this->nativeHelper(1)] as $second) {
+            // @mago-expect analysis:possibly-invalid-argument
+            $this->takesThing($second);
+        }
+
+        [$third] = [$this->nativeHelper(1)];
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($third);
+    }
+
+    /**
+     * A closure's parameter is reported, also with the name of a documented parameter.
+     *
+     * @param \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject $value
+     *   A mock.
+     */
+    public function testClosureParameter(object $value): \Closure
+    {
+        unset($value);
+
+        return function (#[\SensitiveParameter] int $count, Thing|MockObject $value): void {
+            unset($count);
+            // @mago-expect analysis:possibly-invalid-argument
+            $this->takesThing($value);
+        };
+    }
+
+    /**
+     * An inline tag isn't looked up, so the parameter's native union is reported.
      */
     public function testInlineTag(Thing|MockObject $value): void
     {
         // @mago-expect analysis:redundant-docblock-type
         /** @var \Corpus\Thing|\PHPUnit\Framework\MockObject\MockObject $value */
+        // @mago-expect analysis:possibly-invalid-argument
         $this->takesThing($value);
     }
 
@@ -441,12 +513,16 @@ final class NativeMockUnionsTest extends NativeMockUnionBase
     }
 
     /**
-     * The declaration behind a local variable isn't looked up, so it isn't reported.
+     * The declaration behind a local variable isn't looked up, so it's reported for both kinds of union.
      */
     public function testLocalVariable(): void
     {
-        $local = $this->nativeHelper(1);
-        $this->takesThing($local);
+        $native = $this->nativeHelper(1);
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($native);
+        $documented = $this->documentedHelper();
+        // @mago-expect analysis:possibly-invalid-argument
+        $this->takesThing($documented);
     }
 
     /**

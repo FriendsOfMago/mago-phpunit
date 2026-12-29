@@ -16,6 +16,8 @@ use Mago\Sdk\Analyzer\Type\NamedObjectType;
 use Mago\Sdk\Span;
 use MagoPHPUnit\Internal\Declaration\ClassLikeRanges;
 use MagoPHPUnit\Internal\Text\CodeMask;
+use MagoPHPUnit\Internal\Text\PhpTokens;
+use MagoPHPUnit\Internal\Text\VariableWrites;
 use MagoPHPUnit\Internal\Type\Comparisons;
 use MagoPHPUnit\Internal\Type\Types;
 
@@ -23,11 +25,9 @@ use function array_map;
 use function count;
 use function in_array;
 use function preg_match;
-use function preg_quote;
 use function strcasecmp;
 use function substr;
 
-use const PREG_OFFSET_CAPTURE;
 use const PREG_UNMATCHED_AS_NULL;
 
 /**
@@ -91,8 +91,8 @@ final class MockUnionArgumentFilter implements IssueFilterHook
      *
      * The report is removed when every other member of the passed union is
      * the expected type or a class that fits it. A `null` member is ignored.
-     * The report stays for any other member that doesn't fit, and for a
-     * native union.
+     * The report stays for any other member that doesn't fit, for a native
+     * union, and for a value whose declaration isn't known.
      */
     public function filterIssue(IssueFilterContext $context): IssueFilterDecision
     {
@@ -121,7 +121,9 @@ final class MockUnionArgumentFilter implements IssueFilterHook
             $others++;
         }
 
-        return $others > 0 && !self::isNativeUnion($context) ? IssueFilterDecision::Remove : IssueFilterDecision::Keep;
+        return $others > 0 && self::isDocumentedUnion($context)
+            ? IssueFilterDecision::Remove
+            : IssueFilterDecision::Keep;
     }
 
     /**
@@ -153,16 +155,16 @@ final class MockUnionArgumentFilter implements IssueFilterHook
     }
 
     /**
-     * Whether the argument is declared with a native union that has `MockObject` as a member.
+     * Whether the argument is documented with a union that has `MockObject` as a member.
      *
      * A mock of any class can be assigned to a native `X|MockObject`, so the
      * report is correct there. A docblock type takes precedence over the
      * native type, the same as in PHPStan. Only a parameter of the method,
      * and a property or a method call on `$this`, `self`, `static` or
      * `parent` are looked up. Any other argument, such as a local variable,
-     * counts as documented.
+     * doesn't count as documented.
      */
-    private static function isNativeUnion(IssueFilterContext $context): bool
+    private static function isDocumentedUnion(IssueFilterContext $context): bool
     {
         $span = $context->issue->annotations[0]->span ?? null;
         if ($span === null) {
@@ -188,7 +190,7 @@ final class MockUnionArgumentFilter implements IssueFilterHook
             default => self::parameter($context, $class, $span, '$' . $matches['variable']),
         };
 
-        return $declared !== null && !$declared->fromDocblock && self::hasMockMember($declared->type);
+        return $declared !== null && $declared->fromDocblock && self::hasMockMember($declared->type);
     }
 
     /**
@@ -216,10 +218,9 @@ final class MockUnionArgumentFilter implements IssueFilterHook
     /**
      * The type of the parameter with that name, from the class's method around the span.
      *
-     * Returns null when the variable is used before the span, other than in a
-     * call or a property read on it, such as `$mock->method('send')`. Any other
-     * use may be an assignment, an inline `@var` tag or a closure's parameter
-     * with the same name, so the variable may have another type.
+     * Returns null when the method has a write to the variable, since it may
+     * have another type then. A write after the span counts too, because both
+     * may be in a loop.
      */
     private static function parameter(
         IssueFilterContext $context,
@@ -239,12 +240,10 @@ final class MockUnionArgumentFilter implements IssueFilterHook
                     continue;
                 }
 
-                $found = [];
-                $mention = '/(?<!::)' . preg_quote($name, delimiter: '/') . '(?![\w\x80-\xff]|\s*\??->)/';
                 $after = $parameter->nameLocation->span->end;
-                preg_match($mention, $context->contents, $found, PREG_OFFSET_CAPTURE, $after);
+                $tokens = PhpTokens::of($context->contents);
 
-                return ($found[0][1] ?? null) === $span->start ? $parameter->type : null;
+                return VariableWrites::has($tokens, $after, $body->end, $name) ? null : $parameter->type;
             }
         }
 
