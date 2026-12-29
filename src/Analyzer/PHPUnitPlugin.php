@@ -20,6 +20,7 @@ use MagoPHPUnit\Analyzer\Mock\MockerNarrowing;
 use MagoPHPUnit\Analyzer\Mock\MockerTypeProvider;
 use MagoPHPUnit\Analyzer\Mock\MockMethodHook;
 use MagoPHPUnit\Analyzer\Mock\MockReturnHook;
+use MagoPHPUnit\Analyzer\Mock\MockUnionArgumentFilter;
 use MagoPHPUnit\Analyzer\Mock\MockUnionProvider;
 use MagoPHPUnit\Analyzer\Mock\PlainMockCallHook;
 use MagoPHPUnit\Analyzer\Mock\TraitDoubleProvider;
@@ -82,6 +83,7 @@ final class PHPUnitPlugin implements Plugin
         $registry->registerMethodReturnTypeProvider(new MockUnionProvider());
         $registry->registerMethodReturnTypeProvider(new MockerTypeProvider());
         $registry->registerMethodAssertionProvider(new MockerNarrowing());
+        $registry->registerIssueFilterHook(new MockUnionArgumentFilter());
         $registry->registerIssueFilterHook(new UncheckedExceptionFilter());
         $registry->registerIssueFilterHook(new LifecycleTagFilter());
         $registry->registerMethodCallAnalysisHook(new MockMethodHook());

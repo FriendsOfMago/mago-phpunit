@@ -83,11 +83,20 @@ $this->mailer->expects($this->once())->method('send');
 ```
 
 Mago checks each type in a union on its own, and `Mailer` doesn't have `expects()`. With the
-extension, the expectation isn't reported. Passing the value to a parameter that requires
-`Mailer` can still produce `possibly-invalid-argument`. A mock of an unrelated class such as
-`Logger` satisfies `Mailer|MockObject` too. This applies to both native unions and PHPDoc.
-Calling `$this->mailer->send()` can likewise produce `non-existent-method` on `MockObject`.
-Use `Mailer&MockObject` when the value must satisfy both types.
+extension, the expectation isn't reported, and a mock documented as a union is accepted where a
+`Mailer` is expected. That's done for the parameters of a method, and for properties and method calls
+on `$this`, `self`, `static` or `parent`. A docblock on the parent class counts too.
+
+Any other value typed as this union is still reported where a `Mailer` is expected, as
+`possibly-invalid-argument`:
+
+- A value with a native `Mailer|MockObject` type and no docblock. A mock of an unrelated class such as
+  `Logger` can be assigned to it too, so the report is correct.
+- A value whose docblock isn't looked up by the extension, such as a local variable, a closure
+  parameter, a property of another object, or a parameter assigned again in the method.
+
+A call to a `Mailer` method, such as `$this->mailer->send()`, is reported for both kinds of union,
+as `non-existent-method` on `MockObject`. Typing the mock as `Mailer&MockObject` fixes all of them.
 
 **Mocks typed as the class alone.** A mock stored in a `Mailer` property loses its mock methods:
 
