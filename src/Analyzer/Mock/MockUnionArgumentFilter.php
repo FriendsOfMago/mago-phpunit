@@ -187,7 +187,8 @@ final class MockUnionArgumentFilter implements IssueFilterHook
         $declared = match (true) {
             $matches['property'] !== null => $codebase->getDeclaringProperty($class, '$' . $matches['property'])?->type,
             $matches['method'] !== null => self::returned($codebase, $class, $matches['method']),
-            default => self::parameter($context, $class, $span, '$' . $matches['variable']),
+            $matches['variable'] !== null => self::parameter($context, $class, $span, '$' . $matches['variable']),
+            default => null,
         };
 
         return $declared !== null && $declared->fromDocblock && self::hasMockMember($declared->type);
@@ -204,7 +205,7 @@ final class MockUnionArgumentFilter implements IssueFilterHook
     {
         $declarations = $codebase->getMultipleDeclaringMethods(array_map(
             static fn(string $name): MemberIdentifier => new MemberIdentifier($name, $method),
-            [$class, ...$codebase->getClassAncestors($class), ...($codebase->getClassLike($class)?->usedTraits ?? [])],
+            [$class, ...$codebase->getClassAncestors($class), ...($codebase->getClassLike($class)->usedTraits ?? [])],
         ));
         foreach ($declarations as $declaration) {
             if ($declaration?->returnType?->fromDocblock === true) {
@@ -212,7 +213,7 @@ final class MockUnionArgumentFilter implements IssueFilterHook
             }
         }
 
-        return $declarations[0]?->returnType ?? null;
+        return $declarations[0]->returnType ?? null;
     }
 
     /**
