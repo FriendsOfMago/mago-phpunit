@@ -71,6 +71,8 @@ Then run `vendor/bin/mago analyze` and `vendor/bin/mago lint` as usual.
 The worker path is relative to the project root. The `-d` options turn off Xdebug and pcov in the
 worker, since both slow it down. PHP ignores each option when Xdebug or pcov isn't installed.
 
+On Mago 1.74.0 or later, you can [cache compiled worker files with OPcache](https://friendsofmago.github.io/mago-phpunit/setup/#optional-worker-cache) between runs.
+
 The [checks](https://friendsofmago.github.io/mago-phpunit/analyzer/checks/) and the
 [linter rules](https://friendsofmago.github.io/mago-phpunit/linter/) are listed with what they report, and with how to
 turn one off.
