@@ -71,11 +71,44 @@ Then run `vendor/bin/mago analyze` and `vendor/bin/mago lint` as usual.
 The worker path is relative to the project root. The `-d` options turn off Xdebug and pcov in the
 worker, since both slow it down. PHP ignores each option when Xdebug or pcov isn't installed.
 
-On Mago 1.74.0 or later, you can [cache compiled worker files with OPcache](https://friendsofmago.github.io/mago-phpunit/setup/#optional-worker-cache) between runs.
-
 The [checks](https://friendsofmago.github.io/mago-phpunit/analyzer/checks/) and the
 [linter rules](https://friendsofmago.github.io/mago-phpunit/linter/) are listed with what they report, and with how to
 turn one off.
+
+### When a PHPUnit method appears to be missing
+
+If Mago reports `non-existent-method` on `willReturnStrictMap()` with PHPUnit 13, check
+whether a linked dependency has its own `vendor/phpunit/phpunit` directory. Reading a second
+copy of PHPUnit can also prevent the extension from checking mock return values.
+Exclude only the nested copy in the existing `[source]` table, adapting the path to the package.
+
+```toml
+excludes = ["**/example/package/vendor/phpunit/phpunit/**"]
+```
+
+Keep the project's own PHPUnit sources in `includes`. Run `vendor/bin/mago analyze` again.
+
+### Optional worker cache
+
+With Mago 1.74.0 or later and PHP OPcache installed, the worker can reuse compiled PHP files
+between runs. Replace the existing `command` in `[extension-hosts.phpunit]` with the following.
+
+```toml
+command = [
+    "php",
+    "-d", "xdebug.mode=off",
+    "-d", "pcov.enabled=0",
+    "-d", "opcache.enable_cli=1",
+    "-d", "opcache.file_cache=${MAGO_EXTENSION_CACHE_DIR}",
+    "-d", "opcache.file_cache_only=1",
+    "vendor/friendsofmago/mago-phpunit/resources/worker.php",
+]
+```
+
+Leave `${MAGO_EXTENSION_CACHE_DIR}` as written. Mago creates a
+[cache directory for each host](https://mago.carthage.software/1.74.0/en/extensions/configuration/#cache-directory)
+and PHP expands the variable at startup. Use the default command above if Mago cannot create
+the directory. You can delete the cache between runs.
 
 ## Documentation
 

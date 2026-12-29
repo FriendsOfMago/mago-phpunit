@@ -45,7 +45,7 @@ worker, since both slow it down. PHP ignores each option when Xdebug or pcov isn
 The [checks](analyzer/checks.md) and the [linter rules](linter/index.md) are listed with what they
 report, and with how to turn one off.
 
-## When a PHPUnit method appears to be missing
+### When a PHPUnit method appears to be missing
 
 If Mago reports `non-existent-method` on `willReturnStrictMap()` with PHPUnit 13, check
 whether a linked dependency has its own `vendor/phpunit/phpunit` directory. Reading a second
@@ -58,7 +58,7 @@ excludes = ["**/example/package/vendor/phpunit/phpunit/**"]
 
 Keep the project's own PHPUnit sources in `includes`. Run `vendor/bin/mago analyze` again.
 
-## Optional worker cache
+### Optional worker cache
 
 With Mago 1.74.0 or later and PHP OPcache installed, the worker can reuse compiled PHP files
 between runs. Replace the existing `command` in `[extension-hosts.phpunit]` with the following.
