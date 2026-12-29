@@ -127,6 +127,8 @@ final class ClosureProviderCheck
      *
      * @param array{?string, string}|null $callable The class and the method named by a first-class callable.
      * @param bool $typed Whether Mago checks the closure against PHPUnit's documented type.
+     *
+     * @mago-expect lint:no-boolean-flag-parameter
      */
     private static function reportSignature(
         TestClass $test,

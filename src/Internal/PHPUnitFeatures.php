@@ -54,7 +54,7 @@ final class PHPUnitFeatures
         $parameters = $codebase->getMethod(
             'PHPUnit\Framework\Attributes\DataProviderClosure',
             '__construct',
-        )?->parameters ?? [];
+        )->parameters ?? [];
 
         return ($parameters[0]->type->fromDocblock ?? false) === true;
     }

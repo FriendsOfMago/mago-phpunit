@@ -50,6 +50,7 @@ final class DocsInventory
      */
     public static function tableRows(string $root, string $page): array
     {
+        $matches = [];
         preg_match_all(
             '/^\| `(phpunit\/[a-z0-9-]+)` \| ([^|]+) \|/m',
             (string) file_get_contents($root . '/docs/' . $page),
@@ -98,10 +99,12 @@ final class DocsInventory
             subject: (string) file_get_contents($root . '/zensical.toml'),
         );
 
+        $section = [];
         if (preg_match($pattern, $clean, $section) !== 1) {
             return [];
         }
 
+        $matches = [];
         preg_match_all('/"([a-z0-9\/-]+\.md)"/', $section[0], $matches);
 
         return $matches[1];

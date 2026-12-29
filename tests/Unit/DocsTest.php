@@ -86,6 +86,7 @@ final class DocsTest extends TestCase
     public function testReadmeLinksLeadToPages(): void
     {
         $root = self::root();
+        $site = [];
         self::assertSame(1, preg_match(
             '/^site_url = "([^"]+)"$/m',
             (string) file_get_contents($root . '/zensical.toml'),
@@ -93,6 +94,7 @@ final class DocsTest extends TestCase
         ));
 
         $pattern = '~\]\(' . preg_quote($site[1], delimiter: '~') . '([^)\s#]*)(?:#[^)\s]*)?\)~';
+        $links = [];
         preg_match_all($pattern, (string) file_get_contents($root . '/README.md'), $links);
         self::assertNotSame([], $links[1]);
 
@@ -113,6 +115,7 @@ final class DocsTest extends TestCase
         $readme = self::plain((string) file_get_contents(self::root() . '/README.md'));
 
         self::assertStringContainsString(self::pageBody('index.md'), $readme);
+        $setup = [];
         self::assertSame(1, preg_match('/ ## Setup (.*?) ## /', $readme, $setup));
         self::assertSame(self::pageBody('setup.md'), $setup[1]);
     }
@@ -149,6 +152,7 @@ final class DocsTest extends TestCase
     private static function pageBody(string $page): string
     {
         $text = (string) file_get_contents(self::root() . '/docs/' . $page);
+        $body = [];
         self::assertSame(1, preg_match('/^# .*?\n(.*?)(?:\n## |\z)/ms', $text, $body));
 
         return self::plain($body[1]);

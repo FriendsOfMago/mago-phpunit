@@ -24,6 +24,7 @@ final class BenchmarksTest extends TestCase
     {
         $config = file_get_contents(__DIR__ . '/../../codspeed.yml');
         self::assertIsString($config);
+        $matches = [];
         self::assertSame(1, preg_match('/ lint --only (\S+)/', $config, $matches));
 
         $listed = explode(',', $matches[1]);
