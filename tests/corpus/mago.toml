@@ -9,6 +9,7 @@ includes = ["../../vendor"]
 
 [extension-hosts.phpunit]
 command = ["php", "-d", "xdebug.mode=off", "-d", "pcov.enabled=0", "../../resources/worker.php"]
+environment = { MAGO_EXTENSION_CACHE_DIR = "" }
 workers = 1
 
 [analyzer]
