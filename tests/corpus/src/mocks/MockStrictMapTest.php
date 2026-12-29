@@ -12,6 +12,7 @@ declare(strict_types=1);
 // Corpus: PHPUnit 13 and later.
 namespace Corpus;
 
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\MockObject\Stub\ReturnValueMap;
 use PHPUnit\Framework\TestCase;
 
@@ -22,6 +23,28 @@ interface Mapped
 
 final class MockStrictMapTest extends TestCase
 {
+    private Mapped&MockObject $mapped;
+
+    /**
+     * The declared intersection keeps the return type available across test setup.
+     */
+    protected function setUp(): void
+    {
+        $this->mapped = $this->createMock(Mapped::class);
+    }
+
+    /**
+     * Both return builders check the method on a mock property.
+     */
+    public function testMockProperty(): void
+    {
+        $this->mapped->method('name')->willReturnStrictMap([[1, 'a']]);
+        // @mago-expect analysis:phpunit/mock-invalid-return
+        $this->mapped->method('name')->willReturnStrictMap([[1, 2]]);
+        // @mago-expect analysis:phpunit/mock-invalid-return
+        $this->mapped->method('name')->willReturn(2);
+    }
+
     /**
      * A strict map, or one whose `$strict` argument isn't known, isn't reported for a missing row.
      */

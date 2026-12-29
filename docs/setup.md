@@ -48,3 +48,18 @@ each one, since they make the worker a bit slower there.
 
 The [checks](analyzer/checks.md) and the [linter rules](linter/index.md) are listed with what they
 report, and with how to turn one off.
+
+### When a PHPUnit method appears to be missing
+
+If Mago reports `non-existent-method` on `willReturnStrictMap()` with PHPUnit 13, check
+whether a linked dependency has its own `vendor/phpunit/phpunit` directory. Reading a second
+copy of PHPUnit can also prevent the extension from checking mock return values.
+Exclude only the nested copy in the existing `[source]` table, adapting the path to the package.
+
+```toml
+excludes = ["**/example/package/vendor/phpunit/phpunit/**"]
+```
+
+For a symlinked package, keep both `**` wildcards. A literal path such as
+`vendor/example/package/vendor/phpunit/phpunit/` can miss the linked files.
+Keep the project's own PHPUnit sources in `includes`. Run `vendor/bin/mago analyze` again.

@@ -105,6 +105,10 @@ to type the property as `Mailer&MockObject`. A real `Mailer` object gets the err
 mock and a real object have the same type here. That error is correct. `expects()` fails on a real
 object when the test runs.
 
+Until the property includes `MockObject`, the extension cannot check the return value further
+down the chain. For example, if `send()` returns `bool`, declaring the property as
+`Mailer&MockObject` also lets the extension flag `willReturn('wrong')`.
+
 ## Prophecy
 
 ```php
