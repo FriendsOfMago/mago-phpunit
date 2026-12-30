@@ -56,10 +56,10 @@ command = ["php", "-d", "xdebug.mode=off", "-d", "pcov.enabled=0", "-d", "opcach
 ```
 
 The files are kept in the
-[cache directory](https://mago.carthage.software/1.74.0/en/extensions/configuration/#cache-directory)
-of the extension. Mago must be able to create this directory and write to it. Otherwise the worker
-doesn't start, and Mago stops with an error. This can happen in CI or in a container with a read-only
-home directory.
+[cache directory](https://mago.carthage.software/1.74.1/en/extensions/configuration/#cache-directory)
+of the extension. If Mago cannot create or write to the directory, for example in a container
+with a read-only home directory, Mago 1.74.1 and later start the worker without a file cache.
+On 1.74.0, use the default command above in that environment.
 
 Keep `opcache.validate_timestamps=1` in the command. Without it, the worker runs the old code after an
 update of the extension if `php.ini` has this setting turned off.
@@ -75,6 +75,6 @@ Exclude only the nested copy in the existing `[source]` table, adapting the path
 excludes = ["**/example/package/vendor/phpunit/phpunit/**"]
 ```
 
-For a symlinked package, keep both `**` wildcards. A literal path such as
-`vendor/example/package/vendor/phpunit/phpunit/` can miss the linked files.
+For symlinked packages, Mago 1.74.1 and later also accept a literal path such as
+`vendor/example/package/vendor/phpunit/phpunit/`. On earlier versions, keep both `**` wildcards.
 Keep the project's own PHPUnit sources in `includes`. Run `vendor/bin/mago analyze` again.

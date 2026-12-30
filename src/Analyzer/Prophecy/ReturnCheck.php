@@ -137,11 +137,13 @@ final class ReturnCheck
     {
         $plain = array_values(array_filter(
             $converted->atomicTypes ?? [],
-            static fn(AtomicType $atomic): bool => !$atomic instanceof NamedObjectType
-            || !in_array(
-                $atomic->name,
-                [ProphesizedMethod::OBJECT_PROPHECY, ProphesizedMethod::PROPHECY_INTERFACE],
-                strict: true,
+            static fn(AtomicType $atomic): bool => (
+                !$atomic instanceof NamedObjectType
+                || !in_array(
+                    $atomic->name,
+                    [ProphesizedMethod::OBJECT_PROPHECY, ProphesizedMethod::PROPHECY_INTERFACE],
+                    strict: true,
+                )
             ),
         ));
 
