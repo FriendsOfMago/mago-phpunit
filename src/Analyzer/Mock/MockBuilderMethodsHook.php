@@ -175,8 +175,14 @@ final class MockBuilderMethodsHook implements MethodCallAnalysisHook
             if ($name === 'getmockbuilder' || $name === 'getstubbuilder') {
                 $argument = $inner->arguments[0] ?? null;
 
-                return $argument !== null
-                && self::isLiteralClass($context, $argument, $context->analysis->getExpressionType($argument->value));
+                return (
+                    $argument !== null
+                    && self::isLiteralClass(
+                        $context,
+                        $argument,
+                        $context->analysis->getExpressionType($argument->value),
+                    )
+                );
             }
 
             $expression = $inner->receiver;

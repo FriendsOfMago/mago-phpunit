@@ -133,11 +133,13 @@ final class SetUpCall
         $stored =
             $node->kind === NodeKind::ArrayAccess
             || $node->kind === NodeKind::Access && in_array($first?->kind, self::PROPERTIES, strict: true);
-        return $stored
-        && in_array(
-            ProphesizedMethod::METHOD_PROPHECY,
-            Types::names($context->analysis->getExpressionType($node)),
-            strict: true,
+        return (
+            $stored
+            && in_array(
+                ProphesizedMethod::METHOD_PROPHECY,
+                Types::names($context->analysis->getExpressionType($node)),
+                strict: true,
+            )
         );
     }
 }
